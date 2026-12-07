@@ -22,7 +22,8 @@ Los comandos de este informe se ejecutan desde la raíz del repositorio, con el 
 | Ensayo completo en una instancia temporal (puerto 27099) | Hecho: 9 de 9 comprobaciones funcionales correctas |
 | Instalación del servicio `MongoDB-Biblioteca` | Hecha: el usuario ejecutó el script como administrador, sin errores |
 | Replica set, usuarios y verificación sobre 27018 | Hecho: `rs0` iniciado, usuarios creados y **15 de 15 comprobaciones correctas** (sección 4.2) |
-| Verificación después de reiniciar Windows | **Pendiente:** el equipo no se ha reiniciado desde la instalación (último arranque: 25 de noviembre de 2026). Hasta hacerla, la infraestructura de esta etapa **no se da por cerrada** |
+| Verificación después de reiniciar Windows | **Hecha.** Reinicio completo el 7 de diciembre, con arranque a las 20:36:05 UTC (sección 4.6):<br>- el servicio arrancó solo en 22 segundos;<br>- `rs0` recuperó el primario;<br>- las 16 comprobaciones de la instancia dieron OK.<br>Verificación completa con el verificador corregido (4.7): **15 OK, 2 AVISO y 0 FALLA, con código de salida 0**. La instancia del proyecto dio 11 de 11 en OK, con conexión autenticada y transacciones reales. Los dos avisos son del entorno local externo, no de la instancia: la anomalía preexistente del contenedor antiguo `mongodb` (código 255) y, como consecuencia, el puerto 27017 libre. El intento anterior, con inicio rápido (14 de 15), no contaba (4.3) |
+| Verificador con estados OK, AVISO y FALLA, ámbitos y `--tras-reinicio` | Hecho, con estas piezas (secciones 4.3, 4.4 y 4.6):<br>- identidad y configuración de los contenedores separadas de su ciclo de vida;<br>- clasificación de la causa de cada cambio;<br>- resumen por ámbitos y códigos de salida 0, 1 y 2;<br>- 110 pruebas con datos simulados;<br>- referencias previa y posterior al reinicio |
 | Evaluación de BGE-M3 | Hecha: descarga verificada (10 de 10 archivos) y las mismas 60 consultas medidas con BGE-M3, Qwen3 y MiniLM (sección 5). Los resultados son descriptivos y no concluyentes (sección 5.3). Qwen3 sigue como modelo activo provisional y BGE-M3 como alternativa evaluada (secciones 5.4 y 5.5) |
 
 Esta etapa **no** migra colecciones ni datos personales, no elimina Redis, no cambia el modelo semántico, no modifica la colección de ChromaDB ni la llave AES, y no publica nada en GitHub.
@@ -40,7 +41,9 @@ Esta etapa **no** migra colecciones ni datos personales, no elimina Redis, no ca
 
 ### 1.1 Estado de referencia de los contenedores
 
-Se registró en `docs/migracion/referencia_entorno_etapa2.json` antes de instalar nada. Es un **archivo local, excluido de Git**, porque describe el estado de los contenedores de este equipo, uno de ellos ajeno al proyecto. Cada equipo debe generar el suyo antes de usar `verificar_mongodb.py --referencia`.
+Se registró en `docs/migracion/referencia_entorno_etapa2.json` antes de instalar nada. Es un **archivo local, excluido de Git**, porque describe el estado de los contenedores de este equipo, uno de ellos ajeno al proyecto. Cada equipo genera el suyo con `verificar_mongodb.py --crear-referencia` antes de usar `--referencia`.
+
+Esta primera referencia solo guardó el ciclo de vida de los contenedores: estado, inicio, fin y reinicios. Para la prueba de reinicio se creó una segunda, `referencia_entorno_pre_reinicio_20261207.json`, que añade su identidad, su configuración y el estado de Windows y del servicio (sección 4.3). Tras el reinicio se creó una tercera, `referencia_entorno_post_reinicio_20261207.json`, que registra el estado real posterior, incluida la terminación anómala del contenedor `mongodb` (4.6). Las anteriores se conservan sin cambios como evidencia.
 
 | Contenedor | Estado | Iniciado (UTC) | Terminado (UTC) |
 |---|---|---|---|
@@ -147,7 +150,9 @@ Datos, registro y configuración propios en `C:\ProgramData\MongoDB-Biblioteca\`
    ```powershell
    python migracion\verificar_mongodb.py --referencia docs\migracion\referencia_entorno_etapa2.json --salida docs\migracion\verificacion_etapa2.json
    ```
-   `--referencia` y `--salida` apuntan a archivos locales de este equipo, excluidos de Git (1.1 y 4.2). En otro equipo se omite `--referencia`. Así no se comprueba nada ajeno al proyecto (el puerto 27017, los contenedores ni Redis) y quedan 11 comprobaciones en lugar de 15.
+   `--referencia` y `--salida` apuntan a archivos locales de este equipo, excluidos de Git (1.1 y 4.2). En otro equipo se omite `--referencia`: así no se comprueba nada ajeno al proyecto (el puerto 27017, los contenedores ni Redis) y quedan las 11 comprobaciones base.
+
+   Esta orden es la que se ejecutó al instalar, con la versión del verificador de entonces (15 comprobaciones). La versión actual necesita una referencia con identidad y configuración, creada con `--crear-referencia` (4.3). Con la referencia de la etapa 2, que no las registra, las comprobaciones de identidad dan FALLA y piden crear una nueva.
 
 ### 2.6 Reproducir la instalación en otro equipo
 
@@ -205,13 +210,14 @@ Pasos equivalentes al script local, para Windows x64. Requisitos: Visual C++ Red
 
 ## 4. Verificación (`migracion/verificar_mongodb.py`)
 
-Trabaja solo en la base desechable `biblioteca_verificacion` y la elimina al terminar. Comprobaciones:
+Las transacciones se hacen solo en la base desechable `biblioteca_verificacion`, que se elimina al terminar. Con Docker solo usa `docker inspect` y `docker cp` desde el contenedor; un guardián rechaza cualquier otra orden. No guarda ni muestra variables de entorno de los contenedores.
+
+**Comprobaciones base** (siempre; 11; ámbito: instancia del proyecto):
 
 | Prueba | Qué demuestra |
 |---|---|
 | `servicio_windows` | Servicio en ejecución, inicio automático, cuenta NETWORK SERVICE y comando con `--service` |
 | `escucha_27018_solo_localhost` | El puerto escucha únicamente en `127.0.0.1` |
-| `puerto_27017_sigue_ocupado_por_el_contenedor` | El 27017 sigue siendo del contenedor (solo con `--referencia`) |
 | `exige_autenticacion` | Una conexión anónima puede hacer `ping`, pero no leer datos (código 13, `Unauthorized`) |
 | `replica_set` | `rs0` con un miembro en estado PRIMARY y versión del servidor |
 | `pymongo_conecta_como_app` | PyMongo se conecta con el usuario de la aplicación y descubre el primario |
@@ -221,10 +227,29 @@ Trabaja solo en la base desechable `biblioteca_verificacion` y la elimina al ter
 | `transaccion_con_error_sin_cambios_parciales` | Un error a mitad (folio duplicado, `DuplicateKeyError`) revierte también la escritura anterior |
 | `base_de_prueba_eliminada` | No quedan restos de la verificación |
 | `mongosh` | mongosh responde y hace `ping` al puerto |
-| `contenedor_mongodb_sin_cambios`, `contenedor_redis_sin_cambios` | Mismo estado, inicio, fin y reinicios que en la referencia (solo con `--referencia`) |
-| `redis_dump_sin_cambios` | El `dump.rdb` del contenedor `redis`, copiado con `docker cp`, sigue con la huella `b0dab43d…` (solo con `--referencia`) |
 
-Las cuatro comprobaciones marcadas con `--referencia` describen el entorno de este equipo. Sin ese argumento no se ejecutan, y el resultado esperado es de 11 de 11.
+**Con `--referencia`** (entorno propio de este equipo; 6 más con dos contenedores; ámbito: entorno local externo):
+
+| Prueba | Qué demuestra |
+|---|---|
+| `contenedor_<nombre>_identidad_y_configuracion` | **Estricta.** Mismo ID, fecha de creación, Image ID y etiqueta, nombre, puertos configurados, montajes, política de reinicio, red (modo y nombres) y límites de recursos. Cualquier diferencia es FALLA; no basta con conservar el nombre |
+| `contenedor_<nombre>_ciclo_de_vida` | Estado, inicio, fin, reinicios, código de salida y falta de memoria, con una **clasificación de la causa** de cada cambio (4.4). Sin cambios es OK. Un cambio explicado o una anomalía ya conocida es AVISO. Una terminación no ordenada o anormal, o un cambio sin explicar, es FALLA |
+| `puerto_27017_sigue_ocupado_por_el_contenedor` | Comprobación secundaria del contenedor que publica el 27017:<br>- **OK** si está en ejecución y ocupa el puerto, y el servicio nativo no.<br>- **AVISO secundario** si el puerto está libre solo porque el contenedor está detenido. Es una consecuencia de su ciclo de vida, que conserva su propio resultado, así que ni lo duplica ni lo oculta.<br>- **FALLA** si el servicio nativo escucha en el 27017, si otro proceso lo ocupa con el contenedor detenido, si el contenedor en ejecución no lo publica o si su identidad no coincide |
+| `redis_dump_sin_cambios` | El `dump.rdb` del contenedor `redis`, copiado con `docker cp`, sigue con la huella `b0dab43d…` |
+
+**Con `--tras-reinicio`** (exige `--referencia` creada antes de reiniciar; 5 más; ámbito: instancia del proyecto):
+
+| Prueba | Qué demuestra |
+|---|---|
+| `windows_arranque_completo_tras_la_referencia` | Windows hizo un **arranque completo** después de crear la referencia. Requiere tres evidencias: el último arranque (`Win32_OperatingSystem.LastBootUpTime`) es posterior a la referencia; junto a él hay un evento Kernel-Boot 27 de tipo 0 (arranque completo); y hay un evento Kernel-General 12 (sistema operativo iniciado). El inicio rápido no cumple ninguna de las tres |
+| `servicio_iniciado_tras_el_arranque` | El proceso del servicio y el `mongod` que responde son el mismo, ambos se iniciaron después de ese arranque y no son el proceso registrado en la referencia |
+| `servicio_iniciado_en_15_minutos` | El servicio arrancó como mucho 15 minutos después del arranque de Windows |
+| `rs0_primario_tras_el_reinicio` | `rs0` volvió a tener primario, elegido después del arranque |
+| `app_conecta_tras_el_reinicio` | PyMongo se conecta con `app_biblioteca` y hace una lectura autenticada |
+
+Sin un arranque completo posterior a la referencia, las cinco dan FALLA.
+
+Totales esperados: 11 comprobaciones sin argumentos, 17 con `--referencia` y 22 con `--tras-reinicio`. El resumen las separa por ámbito y el código de salida distingue en cuál hay fallas (4.4).
 
 ### 4.1 Ensayo previo en una instancia temporal (puerto 27099)
 
@@ -265,7 +290,287 @@ Antes de pedir la instalación se ensayaron los dos scripts contra un `mongod` 9
 - Windows está en español y `sc.exe` traduce los nombres de sus campos (`NOMBRE_INICIO_SERVICIO`, etc.). La comprobación del servicio ahora usa `Get-CimInstance Win32_Service`, que no depende del idioma.
 - La comprobación del puerto 27017 se ejecutaba siempre, así que en un equipo sin ese contenedor el verificador habría fallado aunque la instalación fuera correcta. Ahora solo se ejecuta con `--referencia`, como las de los contenedores.
 
-Queda sin probar el reinicio del equipo. El servicio tiene inicio automático, pero no se ha comprobado que el *replica set* vuelva como PRIMARY después de reiniciar. Basta con volver a ejecutar `verificar_mongodb.py` tras el próximo reinicio.
+Al terminar esta verificación faltaba probar el reinicio completo del equipo: que el servicio arranque solo y que el *replica set* vuelva como PRIMARY. El primer intento del 7 de diciembre, con inicio rápido, no sirvió para eso (4.3). El procedimiento está en la sección 4.5, la prueba con reinicio completo en la 4.6 y la verificación completa posterior en la 4.7.
+
+### 4.3 Incidencia del 7 de diciembre: verificación de 14 de 15 tras un inicio rápido
+
+**Resultado original.** Tras encender el equipo se ejecutó `verificar_mongodb.py --referencia docs\migracion\referencia_entorno_etapa2.json`, con la versión del verificador de entonces.
+- **Resultado: 14 de 15.** Todas las comprobaciones del servicio `MongoDB-Biblioteca` (27018) fueron correctas, igual que las de `redis` y su `dump.rdb`.
+- La única falla fue `contenedor_mongodb_sin_cambios`, que exigía las mismas horas que en la referencia:
+
+| Campo del contenedor `mongodb` | Referencia de la etapa 2 | Observado |
+|---|---|---|
+| Estado | `running` | `running` |
+| `StartedAt` | 2026-12-07T06:16:07.741310587Z | **2026-12-07T20:02:48.624376612Z** |
+| `FinishedAt` | 2026-12-05T02:58:09.500926952Z | **2026-12-07T08:28:25.657950248Z** |
+| `RestartCount` | 0 | 0 |
+
+**Diagnóstico.** Se hizo solo con consultas de lectura: `docker inspect`, `docker events` con límite de tiempo, registros de Docker Desktop y del sistema de Windows, y `serverStatus` de MongoDB. No se inició, detuvo ni modificó ningún contenedor.
+
+**Cronología** (UTC; hora local = UTC − 6):
+
+| UTC | Hora local | Qué pasó | Evidencia |
+|---|---|---|---|
+| 07:36:24 | 01:36:24 | Arranca el `mongod` del servicio (instalación) | Hora de creación del proceso (PID 40324) y `serverStatus.uptime` |
+| 08:28:22 | 02:28:22 | Se detiene el contenedor `mongodb` desde la interfaz de Docker Desktop | Registro de Docker Desktop: `POST /containers/a49d3eb4…/stop`, `ContainerStop`, `uiAction` |
+| 08:28:25 | 02:28:25 | El contenedor termina limpiamente | `FinishedAt`; código de salida 0; sin falta de memoria (`OOMKilled` falso) |
+| 08:28:37 | 02:28:37 | Windows cierra la sesión e hiberna el núcleo («Apagar» con inicio rápido) | Winlogon 7002; Kernel-Power 42 con estado destino S4; `HiberbootEnabled = 1` |
+| 19:12:46 | 13:12:46 | Encendido con **inicio rápido**, no un arranque completo | Kernel-Boot 27 de tipo 1; sin Kernel-General 12; el último arranque de Windows sigue en el 25 de noviembre |
+| 19:13–19:56 | 13:13–13:56 | Periodos de suspensión moderna | Kernel-Power 506 y 507 |
+| 20:00:42 | 14:00:42 | Se abre Docker Desktop | Hora de creación de sus procesos |
+| 20:02:48 | 14:02:48 | Se inicia el contenedor `mongodb` desde la interfaz de Docker Desktop | Registro: «1 calls to /containers/a49d3eb4…/start from DockerDesktopUI»; `docker events`: `start` |
+| ≈ 20:05 | ≈ 14:05 | Verificación con resultado 14 de 15 | `docker events`: `archive-path` en `redis` a las 20:05:04, la copia del `dump.rdb` |
+
+**Acciones registradas por `DockerDesktopUI`.** La parada y el inicio del contenedor no los hizo Docker automáticamente: su política de reinicio es `no`, y con ella Docker nunca inicia un contenedor por sí solo. El registro del backend de Docker Desktop muestra que las dos órdenes salieron de la interfaz gráfica de Docker Desktop. **Ese registro identifica la interfaz desde la que se emitió cada orden, pero no la persona que la usó**, así que este informe no atribuye las acciones a nadie.
+
+**Identidad y configuración conservadas.** El contenedor es el mismo y su configuración no cambió. Solo cambiaron las horas de inicio y de fin.
+
+| Atributo | Valor observado | Comparación |
+|---|---|---|
+| ID | `a49d3eb4ee28…`; el completo está en la referencia local | Ninguna referencia anterior lo registró. La fecha de creación y los volúmenes, que cambiarían si se recreara, coinciden |
+| Creación | 2026-11-09T00:11:33Z | Igual que en el inventario de la etapa 1 (9 de noviembre) |
+| Imagen | `mongodb/mongodb-community-server:9.0-ubi9-slim`, Image ID `sha256:096eb497…`, que coincide con la etiqueta local | Igual que en la etapa 1 |
+| Volúmenes | `4cf11282…` en `/data/configdb` y `092fdae7…` en `/data/db`, anónimos, creados en el mismo segundo que el contenedor | Los mismos nombres que en el inventario de la etapa 1 |
+| Puertos | `27017/tcp` publicado en `0.0.0.0` y `::` | Igual que en las etapas 1 y 2 |
+| Política de reinicio | `no` | No registrada antes; **no se modificó** |
+| Red | `bridge`. La IP y el ID de la red se asignan en cada inicio de Docker | Sin cambios persistentes |
+| Almacenamiento | `overlayfs`; capa propia de 8 KB y datos en los dos volúmenes | Sin cambios |
+| Contenedor `redis` | Detenido desde 2026-12-07T06:34:49Z; `dump.rdb` con huella `b0dab43d…` | Igual que en la referencia |
+
+**El servicio nativo no se reinició.** `MongoDB-Biblioteca` mantuvo el PID 40324 y el mismo proceso desde las 07:36:24 UTC. Con el inicio rápido, «Apagar» hiberna la sesión de los servicios en lugar de detenerlos. Por eso el 14 de 15 confirma que la instancia funciona, pero **no demuestra que el servicio arranque solo tras un reinicio completo**.
+
+**Motivo de la modificación del verificador.** `contenedor_<nombre>_sin_cambios` comparaba solo cuatro campos del ciclo de vida, lo que provocaba tres problemas:
+- no distinguía un contenedor recreado o reconfigurado, que es lo que importa, de uno detenido e iniciado de nuevo;
+- no registraba la identidad, así que no habría detectado un contenedor recreado con el mismo nombre que coincidiera en esos campos;
+- nada impedía tomar un inicio rápido por un reinicio completo.
+
+Cambios:
+- La comprobación se separó en **identidad y configuración**, que es estricta, y **ciclo de vida**, con tres estados (4.4).
+- Se añadió `--tras-reinicio`, que exige evidencia de un arranque completo en el registro de eventos, no solo una comparación de horas.
+- Se añadió `--crear-referencia`, que no sobrescribe ninguna referencia y se niega a escribir dentro del repositorio si Git no excluye la ruta.
+- 80 pruebas nuevas (`tests/test_verificar_mongodb.py`) cubren estos escenarios con datos simulados, sin ejecutar Docker ni PowerShell:
+  - contenedor sin cambios; reinicio limpio de Docker Desktop; contenedor detenido tras un reinicio completo con política `no`;
+  - cambio de ID, imagen, puertos, montajes, política, nombre, redes o recursos;
+  - más reinicios automáticos; terminación con código distinto de 0; falta de memoria; contenedor inexistente; referencia antigua;
+  - `--tras-reinicio` sin arranque completo y con un inicio rápido de hora posterior;
+  - servicio iniciado antes del arranque, más de 15 minutos después o correctamente;
+  - el guardián que rechaza órdenes de Docker que modifican contenedores;
+  - la referencia sin secretos.
+
+**Referencia previa al reinicio.** `docs/migracion/referencia_entorno_pre_reinicio_20261207.json`, creada el 2026-12-07 a las 20:28:52 UTC con `--crear-referencia`. Es local y está excluida de Git por la regla `docs/migracion/referencia_entorno_*.json`. Registra:
+- la identidad, la configuración y el ciclo de vida de `mongodb` (en ejecución) y `redis` (detenido);
+- la huella del `dump.rdb`, igual que en la referencia de la etapa 2;
+- el último arranque de Windows (25 de noviembre), el último tipo de arranque (1, inicio rápido) y que el inicio rápido está activado;
+- el servicio: PID 40324, iniciado a las 07:36:24 UTC, `rs0` como PRIMARY.
+
+No contiene variables de entorno, argumentos, etiquetas, credenciales, claves ni rutas personales. Será el punto de comparación del próximo reinicio completo.
+
+**Comprobación con el estado real**, solo con las consultas de lectura del verificador; no se ejecutaron las transacciones, que escriben en la base desechable:
+- Con la referencia nueva, las 6 comprobaciones de contenedores, puerto y Redis, y las 5 base de lectura, dan OK.
+- Las 5 de `--tras-reinicio` dan **FALLA**, como corresponde, porque Windows no ha hecho un arranque completo después de la referencia.
+- Con la referencia de la etapa 2, la identidad y el ciclo de vida de ambos contenedores dan FALLA por ser una referencia incompleta.
+
+### 4.4 Estados de resultado: OK, AVISO y FALLA
+
+| Estado | Significado | Cuenta como |
+|---|---|---|
+| **OK** | La comprobación se cumple | Superada |
+| **AVISO** | El ciclo de vida de un contenedor cambió por una causa explicada, sin ningún indicio de que cambiaran su identidad o su configuración | **Ni superada ni falla.** Se lista aparte en el resumen |
+| **FALLA** | No se cumple una condición de seguridad o integridad | Falla. Afecta al código de salida según su ámbito |
+
+**Ámbitos y códigos de salida.** Cada resultado pertenece a uno de dos ámbitos, y el resumen los muestra por separado:
+- **Instancia del proyecto:** MongoDB en `127.0.0.1:27018`. Incluye las 11 comprobaciones base y las 5 de `--tras-reinicio`.
+- **Entorno local externo:** los contenedores antiguos, el puerto 27017 y la huella de Redis. Son las comprobaciones de `--referencia`.
+
+| Código | Significado |
+|---|---|
+| 0 | Sin fallas; puede haber avisos |
+| 1 | Hay alguna falla en la instancia del proyecto. Prevalece aunque también falle el entorno externo |
+| 2 | Solo hay fallas en el entorno local externo |
+
+**Clasificación del ciclo de vida.** Las causas son excluyentes, y la clasificación aparece en el resumen.
+
+| Clasificación | Cuándo | Estado |
+|---|---|---|
+| `sin_cambios` | Estado, inicio, fin, reinicios, código de salida y falta de memoria iguales a la referencia | OK |
+| `anomalia_preexistente_conocida` | Todo igual a una referencia que ya registraba una terminación anómala (`anomalia_conocida`). No es una condición saludable ni una falla nueva | AVISO |
+| `detenido_esperado_politica_no` | Detenido con código 0, política `no`, mismos reinicios y sin falta de memoria, con la parada antes de un arranque completo de Windows posterior a la referencia | AVISO |
+| `reinicio_docker_desktop` | Sigue en ejecución; se detuvo antes de que Docker Desktop arrancara de nuevo y se inició después. Docker pone a 0 el código de salida al volver a iniciar, así que la limpieza de esa parada no se puede comprobar | AVISO |
+| `terminacion_no_ordenada_al_apagar_docker` | El motor de Docker registró la parada **al restaurar** el contenedor, como mucho 10 minutos después de arrancar Docker Desktop (si está detenido, con código 255). El contenedor seguía en ejecución cuando se apagó el motor, sin una parada ordenada. El motivo cita las horas del arranque, de Docker Desktop y de la parada | FALLA |
+| `terminacion_anormal_sin_explicar` | Otro código distinto de 0, un 255 fuera de la ventana de restauración, falta de memoria o más reinicios automáticos | FALLA |
+| `cambio_de_ciclo_sin_explicar` | Cualquier otro cambio, por ejemplo:<br>- una parada con código 0 después del arranque completo;<br>- un contenedor detenido sin un arranque completo posterior a la referencia o con política distinta de `no`;<br>- un contenedor detenido que aparece en ejecución;<br>- un inicio cambiado sin reinicio de Docker Desktop | FALLA |
+| `identidad_o_configuracion_alterada` / `contenedor_inexistente` | La identidad no coincide o el contenedor no existe. Tiene prioridad sobre cualquier explicación | FALLA |
+
+**Reglas que evitan explicaciones contradictorias:**
+- La frase «no hay un arranque completo de Windows posterior a la referencia» solo aparece cuando realmente no lo hay. Si el arranque está comprobado, el motivo dice qué condición falló; por ejemplo, que la parada fue posterior al arranque.
+- En este contenedor, un código 0 no garantiza que `mongod` se apagara limpio (4.6). La clasificación se refiere a la parada que registra Docker.
+- Ningún AVISO indica quién detuvo o inició un contenedor, porque Docker no lo registra.
+
+**Anomalía conocida.** `--crear-referencia` registra en `anomalia_conocida` cualquier contenedor detenido con código distinto de 0 o por falta de memoria, con su clasificación y esta advertencia: *no es un apagado limpio*. Si en una verificación posterior el contenedor sigue exactamente igual, el resultado es AVISO (`anomalia_preexistente_conocida`). Si cambia, se evalúa de nuevo con las reglas anteriores.
+
+### 4.5 Procedimiento de la prueba de reinicio completo
+
+1. Reiniciar con **Inicio › Inicio/Apagado › Reiniciar**, o con `shutdown /r /t 0`. **No usar «Apagar»:** con el inicio rápido activado, «Apagar» hiberna los servicios y no prueba su arranque automático. «Reiniciar» siempre hace un arranque completo.
+2. Tras iniciar sesión, con Docker Desktop abierto, ejecutar:
+   ```powershell
+   python migracion\verificar_mongodb.py --referencia docs\migracion\referencia_entorno_pre_reinicio_20261207.json --tras-reinicio --salida docs\migracion\verificacion_tras_reinicio.json
+   ```
+   La salida queda excluida de Git por la regla `docs/migracion/verificacion_*.json`.
+3. Resultado esperado:
+   - las 11 comprobaciones base y las 5 de `--tras-reinicio`, en OK;
+   - `redis`, en OK.
+   - El contenedor `mongodb`, con política `no`, seguirá detenido. Si se detuvo limpiamente antes del apagado, su ciclo de vida dará AVISO (`detenido_esperado_politica_no`).
+   - Si seguía en ejecución cuando se apagó el motor de Docker, su ciclo de vida dará FALLA (`terminacion_no_ordenada_al_apagar_docker`). Las comprobaciones de la instancia del proyecto no se ven afectadas, y el código de salida será 2.
+   - En los dos casos, el 27017 libre se informa como AVISO secundario.
+4. No iniciar ni detener contenedores para conseguir un resultado concreto. Si Docker Desktop no está abierto, las comprobaciones de contenedores dan FALLA porque no se pueden inspeccionar; las del servicio no dependen de Docker.
+
+La prueba se hizo el 7 de diciembre; los resultados están en la sección 4.6. Para repetirla en el futuro hay que crear antes una referencia nueva, porque `--tras-reinicio` exige un arranque completo posterior a la referencia usada.
+
+### 4.6 Prueba de reinicio completo del 7 de diciembre
+
+**Ejecución.** Se reinició Windows con un arranque completo y se verificó a las 20:38:54 UTC con esta orden:
+```powershell
+python migracion\verificar_mongodb.py --referencia docs\migracion\referencia_entorno_pre_reinicio_20261207.json --tras-reinicio
+```
+Se usó la versión del verificador de entonces. La salida está en `docs/migracion/verificacion_tras_reinicio.json`, un archivo local excluido de Git.
+
+**Comprobaciones del reinicio: las cinco en OK.**
+
+| Comprobación | Resultado |
+|---|---|
+| `windows_arranque_completo_tras_la_referencia` | Arranque a las 20:36:05 UTC, posterior a la referencia (20:28:52). Junto a él hay un Kernel-Boot 27 de tipo 0 y un Kernel-General 12 |
+| `servicio_iniciado_tras_el_arranque` | Proceso nuevo, PID 8340 (antes 40324), iniciado a las 20:36:27. El `mongod` que responde es ese proceso |
+| `servicio_iniciado_en_15_minutos` | 22 segundos después del arranque (máximo: 900) |
+| `rs0_primario_tras_el_reinicio` | `rs0` PRIMARY, elegido a las 20:36:32 |
+| `app_conecta_tras_el_reinicio` | `app_biblioteca` se conecta al primario `127.0.0.1:27018` |
+
+**Resultado original: 20 de 22** (20 OK, 0 AVISO, 2 FALLA).
+- En OK: las 11 comprobaciones base, incluidas las transacciones reales; las 5 del reinicio; y `redis` con su huella.
+- Las dos fallas eran del contenedor antiguo `mongodb`:
+  - `contenedor_mongodb_ciclo_de_vida`: detenido con código 255, `FinishedAt` 2026-12-07T20:37:18.676Z, sin falta de memoria y con 0 reinicios.
+  - `puerto_27017_sigue_ocupado_por_el_contenedor`: el 27017 estaba libre.
+
+El motivo de la primera falla era contradictorio: decía que no había un arranque completo que explicara la parada, mientras `windows_arranque_completo_tras_la_referencia` daba OK. En realidad había fallado otra condición: la parada constaba como **posterior** al arranque.
+
+**Investigación del código 255.** Se hizo solo con consultas de lectura: `docker inspect`, `docker logs --timestamps`, `docker events`, los registros de Docker Desktop y de su máquina virtual, y el registro del sistema de Windows.
+
+| UTC | Qué pasó | Evidencia |
+|---|---|---|
+| 20:34:49 | Último registro de `mongod` en el contenedor: un checkpoint rutinario de cada minuto | `docker logs`. No hay ninguna línea de señal recibida, «shutdown» ni «Now exiting», y el checkpoint de las 20:35:49 no llegó |
+| 20:35:42 | Último registro de la máquina virtual de Docker, con tráfico normal de la API | `init.log`. El motor no registró ninguna orden de parada de contenedores ni su propio apagado |
+| 20:35:48 | Windows cierra la sesión y desconecta el switch virtual de la máquina virtual WSL | Winlogon 7002; Hyper-V VmSwitch 234 |
+| 20:35:53–57 | Apagado ordenado de Windows | EventLog 6006, Kernel-Power 109 y Kernel-General 13. No hay evento 6008 (apagado inesperado) |
+| 20:36:06 | Arranque completo | Kernel-General 12; Kernel-Boot 27 de tipo 0 |
+| 20:36:27 | El servicio `MongoDB-Biblioteca` arranca solo (PID 8340) | Hora de creación del proceso |
+| 20:36:59 | Se abre Docker Desktop | Hora de creación de su proceso |
+| 20:37:18.646 | El motor empieza a restaurar contenedores | `init.log`: «Restoring containers: start» |
+| **20:37:18.676** | `FinishedAt` del contenedor, con **código 255** | Coincide con la restauración: el motor encontró el contenedor anotado como en ejecución y sin proceso |
+| 20:37:18.682 y 20:37:19.110 | «error unmounting container: layer not mounted» y «Removing stale sandbox» de `a49d3eb4ee28` | Restos de una terminación no ordenada |
+
+**Conclusiones:**
+- **`mongod` no registró ninguna señal de terminación ni una secuencia de apagado.** Una parada ordenada siempre las deja. Un corte forzoso, sea por SIGKILL o por el apagado de la máquina virtual, no deja rastro.
+- **Docker Desktop no detuvo el contenedor de forma ordenada.** Ni Docker Desktop ni el motor registraron ninguna orden de parada: la máquina virtual WSL se cortó con el cierre de sesión de Windows.
+- **El código 255 no lo devolvió `mongod`.** Lo asignó el motor al restaurar, al arrancar Docker Desktop, un contenedor que seguía en ejecución cuando el motor se apagó. Por eso la parada consta después del arranque completo.
+- **No hay indicios de un error independiente:** no hay errores fatales ni `abort` en los registros, no hubo falta de memoria, los checkpoints fueron normales hasta el final y Windows se apagó ordenadamente.
+
+**Antecedente del contenedor, anterior al proyecto.** Su historial de registros va desde su creación el 9 de noviembre (4.100 líneas).
+- `mongod` **nunca** registró un apagado limpio.
+- En sus **8 arranques** registró un apagado anterior no limpio («Detected unclean shutdown») y una recuperación desde el último checkpoint («Recovering data from the last clean checkpoint»).
+- Eso incluye el arranque de las 20:02, posterior a una parada desde la interfaz que terminó con código 0. En este contenedor, el código 0 de Docker no implica que `mongod` se apagara limpio.
+- El programa de entrada de la imagen está compilado (Rust), y su análisis estático no permite saber cómo reenvía las señales a `mongod`. Comprobarlo exigiría detener e iniciar el contenedor, lo cual no se ha hecho.
+
+**Identidad y datos del contenedor `mongodb`**, comparados con la referencia previa al reinicio:
+
+| Comprobación | Resultado |
+|---|---|
+| ID, creación, imagen e Image ID | Iguales (`a49d3eb4ee28…`, 9 de noviembre, `sha256:096eb497…`) |
+| Volúmenes y montajes | Los mismos `4cf11282…` (`/data/configdb`, 0 B) y `092fdae7…` (`/data/db`, 219,3 MB), de lectura y escritura, vinculados al contenedor y no huérfanos |
+| Puertos, red, recursos y almacenamiento | Iguales |
+| Política de reinicio | `no`, sin cambios |
+| Falta de memoria y reinicios automáticos | No hubo falta de memoria; 0 reinicios |
+
+**Estado final.** Nada de esto se modificó durante el diagnóstico:
+- `mongodb`: **detenido con código 255** desde las 20:37:18 UTC. No se ha iniciado, así que **el MongoDB del puerto 27017 no está disponible** y no se ha comprobado su recuperación.
+- `redis`: detenido con código 0 desde las 06:34:49 UTC. Su `dump.rdb` conserva la huella `b0dab43d…`.
+- Los otros dos contenedores ajenos siguen detenidos desde hace semanas.
+
+**Puerto 27017.** Está libre porque el contenedor `mongodb` está detenido: Docker Desktop solo publica el puerto mientras el contenedor está en ejecución. No lo ocupa ningún otro proceso. La instancia del proyecto escucha **solo** en `127.0.0.1:27018` (`mongod.exe`, PID 8340) y no usa el 27017. Por eso el verificador lo informa como AVISO secundario, consecuencia del ciclo de vida del contenedor.
+
+**Corrección del verificador:**
+- clasificaciones de causa excluyentes (4.4);
+- la frase sobre la falta de un arranque completo, solo cuando falta;
+- el puerto 27017 como AVISO secundario;
+- resumen por ámbitos y códigos de salida;
+- anomalías conocidas en la referencia.
+
+Las pruebas pasaron de 80 a 110.
+
+**Resultado con el verificador corregido.** Se ejecutó sobre el estado real con `main()`, sin las 6 comprobaciones que escriben en la base desechable (la conexión con transacciones y la limpieza), que ya habían dado OK en la ejecución original:
+
+| Referencia | Instancia del proyecto | Entorno local externo | Código |
+|---|---|---|---|
+| Previa al reinicio, con `--tras-reinicio` | 10 OK de las 16; las 6 omitidas dieron OK en la ejecución original | 4 OK · 1 AVISO (puerto, secundario) · 1 FALLA (`terminacion_no_ordenada_al_apagar_docker`) | 2 |
+| Posterior al reinicio | 5 OK | 4 OK · 2 AVISO (`anomalia_preexistente_conocida` y puerto secundario) · 0 FALLA | 0 |
+| Posterior al reinicio, con `--tras-reinicio` | 5 OK · 5 FALLA: no ha habido un arranque completo después de esa referencia, como corresponde | Igual que la fila anterior | 1 |
+
+Con la clasificación corregida, la ejecución original queda así:
+- **instancia del proyecto: 16 de 16 en OK;**
+- entorno local externo: 4 OK, 1 AVISO y 1 FALLA;
+- **código de salida: 2.**
+
+La ejecución completa de la segunda fila, incluidas las 6 comprobaciones que escriben en la base desechable, la hizo después el usuario (4.7).
+
+**Referencia posterior al reinicio.** `docs/migracion/referencia_entorno_post_reinicio_20261207.json`, creada a las 20:57:19 UTC y excluida de Git. Registra:
+- el contenedor `mongodb` detenido con código 255, con `anomalia_conocida` de tipo `terminacion_no_ordenada_al_apagar_docker` y la advertencia expresa de que **no es un apagado limpio**;
+- `redis`, detenido con código 0;
+- el arranque completo de las 20:36:05 (tipo 0);
+- el servicio con PID 8340 y `rs0` como PRIMARY.
+
+Si el estado se mantiene, las verificaciones posteriores informarán la anomalía como preexistente y conocida, no como estado saludable ni como falla nueva. No sirve como prueba de reinicio. Las referencias anteriores se conservan sin cambios.
+
+### 4.7 Verificación completa posterior al reinicio
+
+**Ejecución.** El usuario la ejecutó a las 22:07:15 UTC del 7 de diciembre, con el verificador corregido y con todas las comprobaciones, incluidas las transacciones reales:
+```powershell
+python migracion\verificar_mongodb.py --referencia docs\migracion\referencia_entorno_post_reinicio_20261207.json --salida docs\migracion\verificacion_post_reinicio.json
+```
+No lleva `--tras-reinicio`, porque esa referencia se creó después del arranque. El reinicio completo se demostró con la referencia previa (4.6). La salida es un archivo local, excluido de Git por la regla `docs/migracion/verificacion_*.json`.
+
+**Resultado: 15 OK, 2 AVISO y 0 FALLA. Código de salida 0** (sin fallas).
+
+| Ámbito | OK | AVISO | FALLA | Total |
+|---|---|---|---|---|
+| Instancia del proyecto (MongoDB en 127.0.0.1:27018) | 11 | 0 | 0 | 11 |
+| Entorno local externo (contenedores antiguos y puerto 27017) | 4 | 2 | 0 | 6 |
+| **Total** | **15** | **2** | **0** | **17** |
+
+**Lo que queda demostrado para la instancia del proyecto:**
+
+| Aspecto | Evidencia |
+|---|---|
+| Arranque completo de Windows | A las 20:36:05 UTC, con Kernel-Boot 27 de tipo 0 y Kernel-General 12, posterior a la referencia previa (4.6) |
+| Inicio automático de `MongoDB-Biblioteca` | Servicio `Running`, con inicio `Auto` y la cuenta `NT AUTHORITY\NETWORK SERVICE`. Su PID es el 8340, el mismo que se registró tras el reinicio: el proceso que el servicio arrancó solo a las 20:36:27, 22 segundos después del arranque. La instancia verificada es, por tanto, la que arrancó automáticamente, sin reinicios manuales posteriores |
+| Recuperación del primario de `rs0` | Un miembro, `127.0.0.1:27018`, en estado PRIMARY con salud 1 (elegido a las 20:36:32, 4.6) |
+| Red y seguridad | El 27018 escucha solo en `127.0.0.1`. Una conexión anónima no puede leer datos (código 13, `Unauthorized`) |
+| Conexión autenticada con PyMongo | `app_biblioteca` se conecta a `rs0` y descubre el primario `127.0.0.1:27018` |
+| Transacciones reales en `biblioteca_verificacion` | - Confirmada: préstamo y libro juntos.<br>- Aislamiento: 0 documentos visibles fuera antes del `commit` y 1 después.<br>- Abortada: sin cambios.<br>- Error a mitad (`DuplicateKeyError` 11000): sin cambios parciales |
+| Limpieza | La base de prueba se eliminó; solo quedan `admin`, `config` y `local` |
+| mongosh | 2.14.3, `ping` = 1 |
+
+**Los dos avisos son del entorno local externo, no de la instancia del proyecto:**
+- **`contenedor_mongodb_ciclo_de_vida`: AVISO (`anomalia_preexistente_conocida`).**
+  - El contenedor antiguo sigue detenido con código 255 desde las 20:37:18.676 UTC, igual que en la referencia posterior.
+  - No es un apagado limpio ni un estado saludable. Tampoco es una falla nueva: es la terminación no ordenada documentada en 4.6.
+- **`puerto_27017_sigue_ocupado_por_el_contenedor`: AVISO secundario, consecuencia del anterior.**
+  - El 27017 está libre porque el contenedor está detenido.
+  - No lo ocupa ningún otro proceso, y el servicio nativo no escucha en él.
+
+Las demás comprobaciones del entorno dieron OK:
+- la identidad y la configuración de `mongodb` y `redis`, sin diferencias con la referencia;
+- el ciclo de vida de `redis`, sin cambios;
+- el `dump.rdb` de Redis, con la huella `b0dab43d…`.
+
+El contenedor `mongodb` no se ha iniciado. **No se afirma que el MongoDB del puerto 27017 esté disponible ni que se haya recuperado.**
 
 ## 5. Evaluación de BGE-M3
 
@@ -443,12 +748,14 @@ Respecto al criterio escrito en la etapa 1 (sección 7.2):
 | Modelo | `Qwen/Qwen3-Embedding-0.6B`, licencia Apache-2.0 |
 | Revisión | `97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3` |
 | Pesos | `model.safetensors`, tal como se publican, guardados en bfloat16 según su `config.json`. No se reconvierten |
-| Precisión al cargar | float16 en GPU (`media_precision`: `model_kwargs={"dtype": torch.float16}`). En CPU, sin conversión |
+| Precisión al cargar | - GPU: float16 (`media_precision`: `model_kwargs={"dtype": torch.float16}`).<br>- CPU: el código no fija la precisión, y transformers 5.20.2 conserva la del checkpoint, bfloat16.<br>En los dos casos, los vectores se convierten a float32 antes de guardarse |
 | Dimensión | 1024 |
 | Tokenización | El tokenizador del modelo, con `max_seq_length = 512` y la instrucción en las consultas (`Instruct: …\nQuery:`) |
 | Colección de ChromaDB | `libros_qwen3_embedding_0_6b`, 200 vectores de 1024 dimensiones. **No se reconstruye** |
 
-**Precisión numérica, no cuantización.** El proyecto **no** usa cuantización entera (int8 o int4). Lo que hace es cargar los mismos pesos en media precisión de coma flotante (float16) para ocupar la mitad de memoria en la GPU.
+**Precisión numérica, no cuantización.** El proyecto **no** usa cuantización entera (int8 o int4). Carga los mismos pesos en coma flotante de 16 bits, que ocupa la mitad de memoria que float32:
+- float16 en la GPU;
+- bfloat16 en la CPU, que también usa 16 bits pero los reparte de otra forma entre exponente y mantisa.
 - Es el **mismo modelo y la misma arquitectura**: Qwen3, 28 capas, 1024 dimensiones.
 - No debe presentarse como un modelo distinto ni como una variante cuantizada.
 
@@ -464,7 +771,22 @@ Respecto al criterio escrito en la etapa 1 (sección 7.2):
 
   Las tres coincidencias con el texto recortado quedan por debajo del ruido de redondeo (mínimo 0.99953). Ninguna sinopsis supera los 512 tokens, por lo que ninguna se recorta.
 
-**Observación, sin cambios:** la documentación (`docs/ARQUITECTURA.md`, `docs/MODELO_SEMANTICO.md`, `docs/GUIA_TECNICA_COLABORADORES.md`) dice que en CPU se usa float32. Con transformers 5.20.2, el modelo se queda en el bfloat16 del checkpoint, como mostró la medición de latencia en CPU. No afecta a los vectores actuales, que se calcularon en GPU. Queda pendiente corregir el texto de la documentación; el código no se modifica.
+**Precisión en CPU, comprobada y corregida en la documentación.** La documentación general del modelo decía que en CPU se usaba float32. Se comprobó así:
+- **Código.** `ModeloEmbeddings._cargar` solo pasa `dtype=torch.float16` cuando `media_precision` está activo y el dispositivo es `cuda`. En CPU no pasa ningún `dtype`.
+- **Por qué bfloat16.** transformers 5.20.2 interpreta la falta de `dtype` como `"auto"`, que conserva el tipo guardado en el `config.json` del checkpoint. En Qwen3 es `torch_dtype: bfloat16`.
+- **Ejecución real (7 de diciembre).** Con el cargador de producción, sin conexión, se codificó una consulta en cada dispositivo:
+
+  | Dispositivo | `descripcion_dispositivo()` | Parámetros | Tensor de salida |
+  |---|---|---|---|
+  | GPU | `cuda:0 · float16` | 310 de 310 en float16 | float16 |
+  | CPU | `cpu · bfloat16` | 310 de 310 en bfloat16 | bfloat16 |
+
+  La latencia en CPU de 5.3 se midió con ese mismo cargador y registró `cpu · bfloat16`.
+- **Documentos corregidos:** `docs/ARQUITECTURA.md`, `docs/MODELO_SEMANTICO.md`, `docs/GUIA_TECNICA_COLABORADORES.md`, `docs/GUIA_ESTUDIO_PROYECTO.md` y `PRUEBAS.md`.
+- **Alcance.**
+  - El cambio no afecta a los vectores actuales, que se calcularon en GPU, y el código no se modifica.
+  - `requirements.txt` admite transformers desde la 4.56, pero la precisión en CPU solo se comprobó con la 5.20.2.
+- **BGE-M3.** El script de evaluación escribe la etiqueta `float32` de forma fija en CPU. Coincide con el tipo de su checkpoint (`torch_dtype: float32`), que es el que conserva transformers 5.20.2.
 
 ### 5.5 Pendiente para cerrar la decisión académica
 
@@ -505,15 +827,20 @@ El requisito 1.7 pide probar un modelo **distinto al visto en clase**, y **el pr
 |---|---|
 | `migracion/evaluar_bge_m3.py` | Evaluación aislada de modelos y comparación en español (`--comparar`) |
 | `migracion/inicializar_mongodb.py` | Replica set y usuarios |
-| `migracion/verificar_mongodb.py` | Verificación de la instancia y de las transacciones |
+| `migracion/verificar_mongodb.py` | Verificación de la instancia y de las transacciones; con referencia, del entorno local (OK, AVISO y FALLA) y del arranque tras un reinicio completo |
+| `tests/test_verificar_mongodb.py` | Pruebas del verificador con datos simulados de Docker y Windows |
 | `docs/migracion/ETAPA2_MONGODB.md` | Este informe |
 | `docs/migracion/evaluacion/resultados_*.json`, `latencia_cpu_*.json`, `comparacion_espanol_mcnemar.json` | Evidencia de la evaluación de modelos: métricas, latencia en CPU y comparación en español |
 
-**En el repositorio, locales y excluidos de Git** (`.gitignore`). Describen el estado de este equipo, no son reutilizables y el script los vuelve a generar:
+**En el repositorio, locales y excluidos de Git** (`.gitignore`). Describen el estado de este equipo y no son reutilizables. Las referencias se crean con `--crear-referencia` y las verificaciones, con `--salida`:
 
 | Archivo | Contenido |
 |---|---|
-| `docs/migracion/referencia_entorno_etapa2.json` | Estado de referencia de los contenedores y huella del `dump.rdb` de Redis |
+| `docs/migracion/referencia_entorno_etapa2.json` | Primera referencia: ciclo de vida de los contenedores y huella del `dump.rdb` de Redis. Formato antiguo, conservado como evidencia |
+| `docs/migracion/referencia_entorno_pre_reinicio_20261207.json` | Referencia previa al reinicio completo: identidad, configuración y ciclo de vida de los contenedores, huella de Redis y estado de Windows y del servicio (4.3) |
+| `docs/migracion/referencia_entorno_post_reinicio_20261207.json` | Referencia posterior al reinicio: el estado real tras el arranque completo, con la terminación no ordenada de `mongodb` registrada como anomalía conocida (4.6) |
+| `docs/migracion/verificacion_tras_reinicio.json` | Verificación del reinicio completo con el verificador de entonces: 20 de 22 (4.6) |
+| `docs/migracion/verificacion_post_reinicio.json` | Verificación completa posterior al reinicio, con el verificador corregido: 15 OK, 2 AVISO y 0 FALLA, código 0 (4.7) |
 | `docs/migracion/ensayo_mongodb_puerto_27099.json` | Resultado del ensayo temporal |
 | `docs/migracion/verificacion_etapa2.json` | Verificación del servicio real (15 de 15) |
 
@@ -526,12 +853,19 @@ Comprobado al terminar la evaluación:
 - el único archivo versionado modificado es `.gitignore`;
 - la suite de pruebas sigue en **166 correctas y 1 omitida**, igual que antes de la etapa.
 
+Tras la modificación del verificador (4.3), la suite quedó en 246 correctas y 1 omitida. Con la corrección posterior al reinicio (4.6) queda en **276 correctas y 1 omitida**: las 110 del verificador y las 166 anteriores.
+
 ## 7. Pendientes
 
-1. **Verificación después de reiniciar Windows (pendiente).** Repetir `verificar_mongodb.py` después del próximo reinicio del equipo, para confirmar que el servicio y `rs0` arrancan solos. Hasta entonces, la infraestructura de esta etapa no se da por cerrada.
+1. **Verificación después de un reinicio completo de Windows: hecha (4.6 y 4.7).**
+   - El servicio y `rs0` arrancan solos, y las 16 comprobaciones del reinicio dieron OK.
+   - La verificación completa posterior dio 15 OK, 2 AVISO y 0 FALLA, con código de salida 0. La instancia del proyecto dio 11 de 11 en OK.
+   - En el entorno local externo queda documentada la terminación no ordenada del contenedor antiguo `mongodb` (código 255), registrada como anomalía conocida en la referencia posterior. Por eso hay dos avisos: el del contenedor y el del puerto 27017.
+   - Ese contenedor no se ha iniciado y no se afirma que su MongoDB esté disponible; iniciarlo o no corresponde a su responsable.
+   - Su historial muestra que nunca se apaga limpio (4.6). Eso es ajeno al proyecto y no se ha corregido.
 2. Decidir el modelo semántico teniendo en cuenta el requisito 1.7 (5.5) y los datos de 5.3, que por sí solos no bastan porque son descriptivos y no concluyentes. Si se adopta BGE-M3, hará falta:
    - una etapa propia para el gestor de modelos (archivos `.bin` o conversión a `safetensors`);
    - una colección nueva de ChromaDB y la reindexación.
 3. Decidir si se versionan los scripts de instalación de Windows y la plantilla `mongod.cfg`, que hoy son locales (2.2), nunca los ZIP. Mientras tanto, la sección 2.6 describe los pasos equivalentes.
-4. Corregir en la documentación del modelo que en CPU se carga en bfloat16, no en float32 (5.4).
+4. Decidir si la precisión en CPU debe dejar de depender de la versión de transformers (5.4). Hay dos opciones: fijar el `dtype` también en CPU o exigir transformers 5 en `requirements.txt`. No se ha cambiado nada.
 5. Sin decidir todavía: la migración definitiva de los 200 libros (solo preparada), los 2 registros de personas y los 6 préstamos (no se migran sin autorización) y la retirada de Redis.
