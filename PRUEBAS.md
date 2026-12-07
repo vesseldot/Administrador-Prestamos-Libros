@@ -161,7 +161,7 @@ Las pruebas de Compose usaron proyectos y puertos aislados (6391 y 6392), que se
 
 ## 7. Limitaciones y lo que no se comprobó
 
-- **Ejecución en CPU**: no se probó el modelo sin GPU. El código usa float32 en CPU, pero no se midió su rendimiento.
+- **Ejecución en CPU**: la aplicación completa no se probó sin GPU. En la etapa 2 se midió solo la latencia de las consultas con el cargador de producción en CPU: 112.1 ms de media. El modelo estaba en bfloat16, la precisión de su checkpoint, porque en CPU el código no fija ninguna (`docs/migracion/ETAPA2_MONGODB.md`, 5.3 y 5.4). La indexación en CPU no se midió.
 - **Modelos e5 y `sentence_similarity_spanish_es`**: no están descargados; la evaluación y el cambio de modelo real solo se probaron con Qwen y MiniLM. El cambio de modelo se probó con el modelo simulado.
 - **Fallos reales de red o de disco**: la compensación entre Redis y Chroma se probó con fallos simulados, no desconectando servicios reales a mitad de una operación.
 - **Concurrencia entre varios clientes**: las transacciones `WATCH/MULTI` se validaron en un solo proceso; no se lanzaron dos aplicaciones a la vez contra la misma base.

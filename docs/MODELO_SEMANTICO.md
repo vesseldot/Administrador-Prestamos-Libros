@@ -104,7 +104,12 @@ def _cargar(self):
 
 - **Carga perezosa**: el modelo se carga la primera vez que se accede a `ModeloEmbeddings.modelo`, protegido por un `threading.Lock`. La aplicación fuerza esa carga al iniciar sesión con `precargar_modelo()` (un embedding de «calentamiento»).
 - **Dispositivo**: `resolver_dispositivo()` usa `BIBLIOTECA_DISPOSITIVO` (`auto`, `cuda` o `cpu`). Con `auto` elige CUDA si `torch.cuda.is_available()`.
-- **Precisión**: float16 en GPU (`media_precision=True` para Qwen); float32 en CPU.
+- **Precisión**:
+  - **GPU:** float16 (`media_precision=True` para Qwen).
+  - **CPU:** no se pasa ningún `dtype`. transformers 5.20.2 carga entonces los pesos en el tipo de su checkpoint, que en Qwen3 es bfloat16 (`config.json`).
+  - **Comprobación:** con el cargador de producción se obtuvo `cuda:0 · float16` y `cpu · bfloat16`, en los 310 parámetros.
+  - **Vectores:** en los dos casos se convierten a float32 antes de guardarse.
+  - Con versiones 4.x de transformers, que `requirements.txt` todavía admite, no se ha comprobado.
 - **Siempre local**: se carga desde la carpeta de la revisión fijada con `local_files_only=True`. **Nunca descarga de forma implícita.**
 - **Documentos**: `embeber_documentos(textos)` codifica las sinopsis sin instrucción, en lotes de `BIBLIOTECA_LOTE_EMBEDDINGS` (32 por defecto), con `normalize_embeddings=True`.
 - **Consultas**: `embeber_consulta(texto)` antepone la instrucción `Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery:` (`INSTRUCCION_POR_DEFECTO`). Los modelos e5 usan en su lugar los prefijos `passage:` y `query:`.
@@ -141,7 +146,7 @@ Detalle en [PRUEBAS.md](../PRUEBAS.md).
 | VRAM | 1.12 GB con el modelo cargado en float16 | Medición del equipo de desarrollo (RTX 4060 Laptop). |
 | VRAM pico al indexar | 1.74 GB | Indexando 200 sinopsis en lotes de 32 (`evaluar_busqueda.py`). |
 | Carga inicial | ~2–15 s | La primera vez, con el disco frío, tardó más. |
-| CPU | Sin medir | El código usa float32 en CPU; su rendimiento **no se midió**. |
+| CPU | 112.1 ms por consulta de media (p95: 126.4 ms) | En bfloat16, con las 60 consultas de la evaluación (`docs/migracion/ETAPA2_MONGODB.md`, 5.3). La indexación en CPU **no se midió**. |
 
 ## 10. Funcionamiento sin conexión
 

@@ -339,7 +339,7 @@ Tabla completa de llaves y diagrama entidad-relación: **Anexo A**, sección 4.
 | Modelo | `Qwen/Qwen3-Embedding-0.6B`, revisión `97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3`, licencia Apache-2.0 |
 | Vector | 1024 dimensiones, normalizado (coseno) |
 | Ubicación | `BIBLIOTECA_DIR_MODELOS` o la caché de Hugging Face; solo se usa si está la revisión fijada completa |
-| Carga | Perezosa, siempre local (`local_files_only=True`); float16 en GPU y float32 en CPU |
+| Carga | Perezosa, siempre local (`local_files_only=True`). float16 en GPU; en CPU, la precisión del checkpoint (bfloat16 en Qwen3, con transformers 5.20.2) |
 | Consultas | Con la instrucción «Given a web search query, retrieve relevant passages…» |
 | Descarga | Ofrecida por la aplicación o con `python gestionar_modelos.py descargar`; ~1.2 GB; se reanuda y se valida |
 | Recursos medidos | ~1.12 GB de VRAM cargado; pico de 1.74 GB al indexar |

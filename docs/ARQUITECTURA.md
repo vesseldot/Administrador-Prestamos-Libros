@@ -163,7 +163,7 @@ Resumen; el detalle completo está en [MODELO_SEMANTICO.md](MODELO_SEMANTICO.md)
 |---|---|
 | Modelo | `Qwen/Qwen3-Embedding-0.6B` (1024 dimensiones, *last-token pooling*). |
 | Revisión | `97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3`, fijada en `modelos.MODELOS`. |
-| Precisión | float16 en GPU (`model_kwargs={"dtype": torch.float16}`); float32 en CPU. |
+| Precisión | float16 en GPU (`model_kwargs={"dtype": torch.float16}`). En CPU el código no fija la precisión: con transformers 5.20.2 se conserva la del checkpoint, bfloat16. Los vectores se guardan en float32. |
 | Documentos | Sinopsis sin instrucción. |
 | Consultas | `Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery:` |
 | Longitud máxima | 512 tokens (`max_tokens`). |

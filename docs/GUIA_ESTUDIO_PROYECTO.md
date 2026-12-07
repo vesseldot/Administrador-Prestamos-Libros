@@ -904,7 +904,7 @@ Para que todo el equipo use exactamente los mismos pesos. Si el autor publica un
 Qwen3-Embedding está entrenado así (de forma asimétrica): la instrucción indica la tarea de búsqueda y mejora la recuperación. El proyecto lo midió: la instrucción genérica obtuvo un Hit@1 de 90 %.
 
 **27. ¿Qué pasa si no hay GPU?**
-`resolver_dispositivo()` elige la CPU, con float32. Funciona, solo que más lento.
+`resolver_dispositivo()` elige la CPU. Allí el código no fija la precisión, y el modelo se carga en la de su checkpoint, bfloat16. Funciona, solo que más lento.
 
 **28. ¿Qué pasa si el modelo no está descargado?**
 La carga lanza `ModeloNoDisponible`, la interfaz ofrece descargarlo con una barra de progreso, y Redis sigue funcionando: se pueden gestionar personas y préstamos.
