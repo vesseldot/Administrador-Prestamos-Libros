@@ -38,6 +38,8 @@ portadas/
 # Exportaciones ARCO con datos personales
 datos_P*.json
 exportaciones/
+# Respaldos locales de la migración (datos personales cifrados, bases y bundles de git)
+respaldos/
 
 # ===================== Modelos descargados y sus pesos =====================
 modelos_descargados/
