@@ -1,0 +1,276 @@
+{
+ "modelo": "qwen3",
+ "dispositivo": "cuda:0 · float16",
+ "carga_s": 28.822754799970426,
+ "limites": {
+  "max_seq_length_usado": 512,
+  "max_position_embeddings": 32768,
+  "tokenizer_model_max_length": 512,
+  "dimension": 1024
+ },
+ "libros": 200,
+ "consultas": 60,
+ "tokens_sinopsis": {
+  "min": 37,
+  "mediana": 77,
+  "max": 147,
+  "mas_de_128": 3
+ },
+ "tokens_documento_largo": {
+  "parrafo_neutro": 270,
+  "min": 306,
+  "max": 416
+ },
+ "estandar": {
+  "hit": {
+   "1": 0.9,
+   "3": 1.0,
+   "5": 1.0,
+   "10": 1.0
+  },
+  "recall": {
+   "1": 0.8916666666666667,
+   "3": 1.0,
+   "5": 1.0,
+   "10": 1.0
+  },
+  "mrr": 0.9444444444444444,
+  "indexado_s": 1.6023931000381708,
+  "consulta_ms_media": 43.69660666949736,
+  "consulta_ms_p95": 48.19939995650202,
+  "similitud_media_acierto": 0.612395,
+  "margen_medio": 0.14024666666666666,
+  "categorias": {
+   "parafrasis": {
+    "n": 26,
+    "hit1": 20,
+    "hit3": 26,
+    "mrr": 0.8717948717948717
+   },
+   "discriminacion": {
+    "n": 18,
+    "hit1": 18,
+    "hit3": 18,
+    "mrr": 1.0
+   },
+   "ingles": {
+    "n": 4,
+    "hit1": 4,
+    "hit3": 4,
+    "mrr": 1.0
+   },
+   "conceptual": {
+    "n": 10,
+    "hit1": 10,
+    "hit3": 10,
+    "mrr": 1.0
+   },
+   "tecnica": {
+    "n": 2,
+    "hit1": 2,
+    "hit3": 2,
+    "mrr": 1.0
+   }
+  },
+  "consultas_espanol": 56,
+  "fallos": [
+   {
+    "id": "q01",
+    "texto": "un capitán obsesionado con vengarse de un animal marino gigantesco y blanco",
+    "posicion": 2,
+    "primero": "Veinte mil leguas de viaje submarino"
+   },
+   {
+    "id": "q05",
+    "texto": "científico que toma un brebaje y se convierte en otra persona malvada",
+    "posicion": 2,
+    "primero": "Frankenstein"
+   },
+   {
+    "id": "q22",
+    "texto": "novelista que se apropia de la obra inédita de una colega fallecida",
+    "posicion": 3,
+    "primero": "Los detectives salvajes"
+   },
+   {
+    "id": "q35",
+    "texto": "un hijo busca a su padre en un pueblo donde solo quedan fantasmas",
+    "posicion": 2,
+    "primero": "Kafka en la orilla"
+   },
+   {
+    "id": "q37",
+    "texto": "dos familias de un pueblo vasco separadas por un atentado",
+    "posicion": 3,
+    "primero": "Romeo y Julieta"
+   },
+   {
+    "id": "q56",
+    "texto": "academia militar donde los cadetes se vinculan con dragones",
+    "posicion": 2,
+    "primero": "La ciudad y los perros"
+   }
+  ]
+ },
+ "sinopsis_largas": {
+  "hit": {
+   "1": 0.7333333333333333,
+   "3": 0.9333333333333333,
+   "5": 0.9833333333333333,
+   "10": 0.9833333333333333
+  },
+  "recall": {
+   "1": 0.725,
+   "3": 0.9333333333333333,
+   "5": 0.9833333333333333,
+   "10": 0.9833333333333333
+  },
+  "mrr": 0.8330555555555555,
+  "indexado_s": 6.015832599950954,
+  "consulta_ms_media": 42.63454832835123,
+  "consulta_ms_p95": 46.124699991196394,
+  "similitud_media_acierto": 0.36937796610169493,
+  "margen_medio": 0.05367966101694915,
+  "categorias": {
+   "parafrasis": {
+    "n": 26,
+    "hit1": 16,
+    "hit3": 23,
+    "mrr": 0.7461538461538461
+   },
+   "discriminacion": {
+    "n": 18,
+    "hit1": 15,
+    "hit3": 18,
+    "mrr": 0.9166666666666666
+   },
+   "ingles": {
+    "n": 4,
+    "hit1": 3,
+    "hit3": 3,
+    "mrr": 0.8125
+   },
+   "conceptual": {
+    "n": 10,
+    "hit1": 8,
+    "hit3": 10,
+    "mrr": 0.8833333333333332
+   },
+   "tecnica": {
+    "n": 2,
+    "hit1": 2,
+    "hit3": 2,
+    "mrr": 1.0
+   }
+  },
+  "consultas_espanol": 56,
+  "fallos": [
+   {
+    "id": "q01",
+    "texto": "un capitán obsesionado con vengarse de un animal marino gigantesco y blanco",
+    "posicion": 3,
+    "primero": "Veinte mil leguas de viaje submarino"
+   },
+   {
+    "id": "q02",
+    "texto": "esposa de un médico de pueblo que se arruina por amantes y deudas",
+    "posicion": 2,
+    "primero": "La paciente silenciosa"
+   },
+   {
+    "id": "q05",
+    "texto": "científico que toma un brebaje y se convierte en otra persona malvada",
+    "posicion": 3,
+    "primero": "Frankenstein"
+   },
+   {
+    "id": "q06",
+    "texto": "náufrago que vive solo muchos años en una isla del Caribe",
+    "posicion": 2,
+    "primero": "El viejo y el mar"
+   },
+   {
+    "id": "q07",
+    "texto": "muchacho a la deriva en el océano con una fiera salvaje en la misma barca",
+    "posicion": 2,
+    "primero": "El viejo y el mar"
+   },
+   {
+    "id": "q19",
+    "texto": "a girl who grows up alone in a swamp is accused of murder",
+    "posicion": 4,
+    "primero": "Matar a un ruiseñor"
+   },
+   {
+    "id": "q25",
+    "texto": "entre la vida y la muerte hay un lugar con libros de todas las vidas posibles",
+    "posicion": 2,
+    "primero": "El Aleph"
+   },
+   {
+    "id": "q30",
+    "texto": "una introducción a la historia del pensamiento occidental para jóvenes",
+    "posicion": 3,
+    "primero": "Pensar rápido pensar despacio"
+   },
+   {
+    "id": "q31",
+    "texto": "campesinos que se levantan en armas durante la revolución en México",
+    "posicion": 3,
+    "primero": "El llano en llamas"
+   },
+   {
+    "id": "q32",
+    "texto": "el asesinato del dictador de República Dominicana",
+    "posicion": 2,
+    "primero": "El túnel"
+   },
+   {
+    "id": "q34",
+    "texto": "madre tiránica encierra a sus hijas en luto y el deseo provoca una tragedia",
+    "posicion": 2,
+    "primero": "Circe"
+   },
+   {
+    "id": "q35",
+    "texto": "un hijo busca a su padre en un pueblo donde solo quedan fantasmas",
+    "posicion": null,
+    "primero": "La vida de Pi"
+   },
+   {
+    "id": "q37",
+    "texto": "dos familias de un pueblo vasco separadas por un atentado",
+    "posicion": 2,
+    "primero": "Romeo y Julieta"
+   },
+   {
+    "id": "q45",
+    "texto": "acontecimientos improbables que nadie predice y cambian la historia",
+    "posicion": 2,
+    "primero": "Sapiens: de animales a dioses"
+   },
+   {
+    "id": "q54",
+    "texto": "oficinista viudo a punto de retirarse vive un último amor",
+    "posicion": 5,
+    "primero": "La paciente silenciosa"
+   },
+   {
+    "id": "q56",
+    "texto": "academia militar donde los cadetes se vinculan con dragones",
+    "posicion": 5,
+    "primero": "La ciudad y los perros"
+   }
+  ]
+ },
+ "latencia_consulta": {
+  "n": 180,
+  "ms_media": 43.610285553667275,
+  "ms_p95": 55.10730005335063
+ },
+ "vram_gb": {
+  "tras_cargar": 1.12070894241333,
+  "pico": 2.8757596015930176
+ },
+ "ram_proceso_gb": 2.312976837158203
+}

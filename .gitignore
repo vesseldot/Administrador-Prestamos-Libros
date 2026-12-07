@@ -40,6 +40,10 @@ datos_P*.json
 exportaciones/
 # Respaldos locales de la migración (datos personales cifrados, bases y bundles de git)
 respaldos/
+# Referencias y evidencias del entorno de cada equipo (estado de contenedores, huellas de bases)
+docs/migracion/referencia_entorno_*.json
+docs/migracion/verificacion_*.json
+docs/migracion/ensayo_*.json
 
 # ===================== Modelos descargados y sus pesos =====================
 modelos_descargados/

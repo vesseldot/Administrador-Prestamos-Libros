@@ -1,0 +1,252 @@
+{
+ "modelo": "bge-m3",
+ "dispositivo": "cuda · float16",
+ "carga_s": 15.598723500035703,
+ "limites": {
+  "max_seq_length_usado": 8192,
+  "max_position_embeddings": 8194,
+  "tokenizer_model_max_length": 8192,
+  "dimension": 1024
+ },
+ "libros": 200,
+ "consultas": 60,
+ "tokens_sinopsis": {
+  "min": 44,
+  "mediana": 68,
+  "max": 136,
+  "mas_de_128": 1
+ },
+ "tokens_documento_largo": {
+  "parrafo_neutro": 242,
+  "min": 284,
+  "max": 376
+ },
+ "estandar": {
+  "hit": {
+   "1": 0.95,
+   "3": 0.9833333333333333,
+   "5": 1.0,
+   "10": 1.0
+  },
+  "recall": {
+   "1": 0.9416666666666667,
+   "3": 0.9833333333333333,
+   "5": 1.0,
+   "10": 1.0
+  },
+  "mrr": 0.9708333333333333,
+  "indexado_s": 0.8564495999598876,
+  "consulta_ms_media": 25.350206659641117,
+  "consulta_ms_p95": 27.049700031057,
+  "similitud_media_acierto": 0.63991,
+  "margen_medio": 0.12198166666666667,
+  "categorias": {
+   "parafrasis": {
+    "n": 26,
+    "hit1": 24,
+    "hit3": 25,
+    "mrr": 0.9519230769230769
+   },
+   "discriminacion": {
+    "n": 18,
+    "hit1": 18,
+    "hit3": 18,
+    "mrr": 1.0
+   },
+   "ingles": {
+    "n": 4,
+    "hit1": 4,
+    "hit3": 4,
+    "mrr": 1.0
+   },
+   "conceptual": {
+    "n": 10,
+    "hit1": 9,
+    "hit3": 10,
+    "mrr": 0.95
+   },
+   "tecnica": {
+    "n": 2,
+    "hit1": 2,
+    "hit3": 2,
+    "mrr": 1.0
+   }
+  },
+  "consultas_espanol": 56,
+  "fallos": [
+   {
+    "id": "q05",
+    "texto": "científico que toma un brebaje y se convierte en otra persona malvada",
+    "posicion": 2,
+    "primero": "Frankenstein"
+   },
+   {
+    "id": "q27",
+    "texto": "cómo encontrar un propósito incluso en el sufrimiento más extremo",
+    "posicion": 2,
+    "primero": "Los cuatro acuerdos"
+   },
+   {
+    "id": "q35",
+    "texto": "un hijo busca a su padre en un pueblo donde solo quedan fantasmas",
+    "posicion": 4,
+    "primero": "La carretera"
+   }
+  ]
+ },
+ "sinopsis_largas": {
+  "hit": {
+   "1": 0.75,
+   "3": 0.8666666666666667,
+   "5": 0.8666666666666667,
+   "10": 0.9166666666666666
+  },
+  "recall": {
+   "1": 0.7416666666666667,
+   "3": 0.8666666666666667,
+   "5": 0.8666666666666667,
+   "10": 0.9166666666666666
+  },
+  "mrr": 0.8104166666666667,
+  "indexado_s": 2.2643065999727696,
+  "consulta_ms_media": 24.86224500074362,
+  "consulta_ms_p95": 26.19629993569106,
+  "similitud_media_acierto": 0.41328,
+  "margen_medio": 0.049072727272727275,
+  "categorias": {
+   "parafrasis": {
+    "n": 26,
+    "hit1": 19,
+    "hit3": 23,
+    "mrr": 0.8060897435897435
+   },
+   "discriminacion": {
+    "n": 18,
+    "hit1": 17,
+    "hit3": 17,
+    "mrr": 0.9444444444444444
+   },
+   "ingles": {
+    "n": 4,
+    "hit1": 3,
+    "hit3": 3,
+    "mrr": 0.75
+   },
+   "conceptual": {
+    "n": 10,
+    "hit1": 5,
+    "hit3": 8,
+    "mrr": 0.6666666666666667
+   },
+   "tecnica": {
+    "n": 2,
+    "hit1": 1,
+    "hit3": 1,
+    "mrr": 0.5
+   }
+  },
+  "consultas_espanol": 56,
+  "fallos": [
+   {
+    "id": "q01",
+    "texto": "un capitán obsesionado con vengarse de un animal marino gigantesco y blanco",
+    "posicion": 2,
+    "primero": "Veinte mil leguas de viaje submarino"
+   },
+   {
+    "id": "q05",
+    "texto": "científico que toma un brebaje y se convierte en otra persona malvada",
+    "posicion": 3,
+    "primero": "El último deseo"
+   },
+   {
+    "id": "q12",
+    "texto": "sociedad futura en la que leer está prohibido y se incendian las bibliotecas",
+    "posicion": null,
+    "primero": "Un mundo feliz"
+   },
+   {
+    "id": "q18",
+    "texto": "a society that bans books and burns them",
+    "posicion": null,
+    "primero": "Los juegos del hambre"
+   },
+   {
+    "id": "q22",
+    "texto": "novelista que se apropia de la obra inédita de una colega fallecida",
+    "posicion": 8,
+    "primero": "Los detectives salvajes"
+   },
+   {
+    "id": "q27",
+    "texto": "cómo encontrar un propósito incluso en el sufrimiento más extremo",
+    "posicion": 3,
+    "primero": "La vida de Pi"
+   },
+   {
+    "id": "q29",
+    "texto": "cómo debe actuar un gobernante para mantenerse en el poder",
+    "posicion": 2,
+    "primero": "El cuento de la criada"
+   },
+   {
+    "id": "q30",
+    "texto": "una introducción a la historia del pensamiento occidental para jóvenes",
+    "posicion": 6,
+    "primero": "El juego de Ender"
+   },
+   {
+    "id": "q32",
+    "texto": "el asesinato del dictador de República Dominicana",
+    "posicion": 2,
+    "primero": "Patria"
+   },
+   {
+    "id": "q35",
+    "texto": "un hijo busca a su padre en un pueblo donde solo quedan fantasmas",
+    "posicion": null,
+    "primero": "Hamlet"
+   },
+   {
+    "id": "q43",
+    "texto": "cómo diseñar sistemas distribuidos con replicación y particionamiento",
+    "posicion": null,
+    "primero": "El gen egoísta"
+   },
+   {
+    "id": "q50",
+    "texto": "un océano alienígena que materializa los recuerdos de los científicos",
+    "posicion": 2,
+    "primero": "Veinte mil leguas de viaje submarino"
+   },
+   {
+    "id": "q54",
+    "texto": "oficinista viudo a punto de retirarse vive un último amor",
+    "posicion": null,
+    "primero": "El amor en los tiempos del cólera"
+   },
+   {
+    "id": "q58",
+    "texto": "la historia de los libros y las bibliotecas en la antigüedad",
+    "posicion": 6,
+    "primero": "La máquina del tiempo"
+   },
+   {
+    "id": "q59",
+    "texto": "la evolución explicada desde la perspectiva de los genes",
+    "posicion": 2,
+    "primero": "Cosmos"
+   }
+  ]
+ },
+ "latencia_consulta": {
+  "n": 180,
+  "ms_media": 22.64348166451479,
+  "ms_p95": 25.52540006581694
+ },
+ "vram_gb": {
+  "tras_cargar": 1.0656890869140625,
+  "pico": 1.3229055404663086
+ },
+ "ram_proceso_gb": 2.9326133728027344
+}

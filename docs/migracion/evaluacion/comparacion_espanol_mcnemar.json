@@ -1,0 +1,96 @@
+{
+ "metodo": "Hit@1 y MRR por consulta; prueba de McNemar exacta (binomial de dos colas, p = 1/2) sobre los pares discordantes de Hit@1. Solo consultas en español.",
+ "advertencia": "Descriptivo: muestra pequeña de consultas redactadas por el equipo. No es evidencia estadística concluyente (docs/migracion/ETAPA2_MONGODB.md, sección 5.3).",
+ "fuentes": [
+  "resultados_qwen3.json",
+  "resultados_bge-m3.json"
+ ],
+ "consultas": "datos/consultas_evaluacion.json, sin la categoría 'ingles'",
+ "n": 56,
+ "excluidas": [
+  "q16",
+  "q17",
+  "q18",
+  "q19"
+ ],
+ "estandar": {
+  "qwen3": {
+   "hit1": 0.8928571428571429,
+   "mrr": 0.9404761904761905,
+   "fuera_top10": 0
+  },
+  "bge-m3": {
+   "hit1": 0.9464285714285714,
+   "mrr": 0.96875,
+   "fuera_top10": 0
+  },
+  "mcnemar_hit1": {
+   "aciertan_ambos": 49,
+   "fallan_ambos": 2,
+   "solo_acierta_qwen3": {
+    "n": 1,
+    "consultas": [
+     "q27"
+    ]
+   },
+   "solo_acierta_bge-m3": {
+    "n": 4,
+    "consultas": [
+     "q01",
+     "q22",
+     "q37",
+     "q56"
+    ]
+   },
+   "pares_discordantes": 5,
+   "p_exacto_dos_colas": 0.375,
+   "p_minimo_posible": 0.0625
+  }
+ },
+ "sinopsis_largas": {
+  "qwen3": {
+   "hit1": 0.7321428571428571,
+   "mrr": 0.8345238095238096,
+   "fuera_top10": 1
+  },
+  "bge-m3": {
+   "hit1": 0.75,
+   "mrr": 0.8147321428571429,
+   "fuera_top10": 4
+  },
+  "mcnemar_hit1": {
+   "aciertan_ambos": 33,
+   "fallan_ambos": 6,
+   "solo_acierta_qwen3": {
+    "n": 8,
+    "consultas": [
+     "q12",
+     "q22",
+     "q27",
+     "q29",
+     "q43",
+     "q50",
+     "q58",
+     "q59"
+    ]
+   },
+   "solo_acierta_bge-m3": {
+    "n": 9,
+    "consultas": [
+     "q02",
+     "q06",
+     "q07",
+     "q25",
+     "q31",
+     "q34",
+     "q37",
+     "q45",
+     "q56"
+    ]
+   },
+   "pares_discordantes": 17,
+   "p_exacto_dos_colas": 1.0,
+   "p_minimo_posible": 1.526e-05
+  }
+ }
+}

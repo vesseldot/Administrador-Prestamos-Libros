@@ -1,0 +1,449 @@
+{
+ "modelo": "minilm",
+ "dispositivo": "cuda:0 · float32",
+ "carga_s": 16.58406470005866,
+ "limites": {
+  "max_seq_length_usado": 128,
+  "max_position_embeddings": 512,
+  "tokenizer_model_max_length": 128,
+  "dimension": 384
+ },
+ "libros": 200,
+ "consultas": 60,
+ "tokens_sinopsis": {
+  "min": 44,
+  "mediana": 68,
+  "max": 136,
+  "mas_de_128": 1
+ },
+ "tokens_documento_largo": {
+  "parrafo_neutro": 242,
+  "min": 284,
+  "max": 376
+ },
+ "sinopsis_largas": {
+  "hit": {
+   "1": 0.0,
+   "3": 0.0,
+   "5": 0.0,
+   "10": 0.03333333333333333
+  },
+  "recall": {
+   "1": 0.0,
+   "3": 0.0,
+   "5": 0.0,
+   "10": 0.03333333333333333
+  },
+  "mrr": 0.004047619047619047,
+  "indexado_s": 0.5653658000519499,
+  "consulta_ms_media": 12.27006499733155,
+  "consulta_ms_p95": 13.074500020593405,
+  "similitud_media_acierto": -0.029650000000000003,
+  "margen_medio": 0.0,
+  "categorias": {
+   "parafrasis": {
+    "n": 26,
+    "hit1": 0,
+    "hit3": 0,
+    "mrr": 0.0
+   },
+   "discriminacion": {
+    "n": 18,
+    "hit1": 0,
+    "hit3": 0,
+    "mrr": 0.007936507936507936
+   },
+   "ingles": {
+    "n": 4,
+    "hit1": 0,
+    "hit3": 0,
+    "mrr": 0.025
+   },
+   "conceptual": {
+    "n": 10,
+    "hit1": 0,
+    "hit3": 0,
+    "mrr": 0.0
+   },
+   "tecnica": {
+    "n": 2,
+    "hit1": 0,
+    "hit3": 0,
+    "mrr": 0.0
+   }
+  },
+  "consultas_espanol": 56,
+  "fallos": [
+   {
+    "id": "q01",
+    "texto": "un capitán obsesionado con vengarse de un animal marino gigantesco y blanco",
+    "posicion": null,
+    "primero": "Hamlet"
+   },
+   {
+    "id": "q02",
+    "texto": "esposa de un médico de pueblo que se arruina por amantes y deudas",
+    "posicion": null,
+    "primero": "Hamlet"
+   },
+   {
+    "id": "q03",
+    "texto": "aristócrata de San Petersburgo que deja a su marido por un oficial y es rechazada por la sociedad",
+    "posicion": null,
+    "primero": "Hamlet"
+   },
+   {
+    "id": "q04",
+    "texto": "un joven conserva la juventud mientras una pintura muestra su decadencia moral",
+    "posicion": null,
+    "primero": "Hamlet"
+   },
+   {
+    "id": "q05",
+    "texto": "científico que toma un brebaje y se convierte en otra persona malvada",
+    "posicion": null,
+    "primero": "Hamlet"
+   },
+   {
+    "id": "q06",
+    "texto": "náufrago que vive solo muchos años en una isla del Caribe",
+    "posicion": null,
+    "primero": "Hamlet"
+   },
+   {
+    "id": "q07",
+    "texto": "muchacho a la deriva en el océano con una fiera salvaje en la misma barca",
+    "posicion": null,
+    "primero": "Hamlet"
+   },
+   {
+    "id": "q08",
+    "texto": "tripulantes que contemplan la Tierra desde la órbita durante una sola jornada",
+    "posicion": null,
+    "primero": "Hamlet"
+   },
+   {
+    "id": "q09",
+    "texto": "despierta sin memoria en una nave y es la última esperanza para salvar a la humanidad",
+    "posicion": null,
+    "primero": "Hamlet"
+   },
+   {
+    "id": "q10",
+    "texto": "investigador belga resuelve un apuñalamiento en un ferrocarril bloqueado por la nieve",
+    "posicion": null,
+    "primero": "Hands-On Machine Learning with Scikit-Learn, Keras, and TensorFlow"
+   },
+   {
+    "id": "q11",
+    "texto": "invitados aislados en una isla van muriendo uno tras otro según una canción infantil",
+    "posicion": null,
+    "primero": "Hamlet"
+   },
+   {
+    "id": "q12",
+    "texto": "sociedad futura en la que leer está prohibido y se incendian las bibliotecas",
+    "posicion": null,
+    "primero": "Hamlet"
+   },
+   {
+    "id": "q13",
+    "texto": "teocracia que obliga a las mujeres fértiles a dar hijos a los poderosos",
+    "posicion": null,
+    "primero": "Hamlet"
+   },
+   {
+    "id": "q14",
+    "texto": "jóvenes obligados a matarse entre sí en un espectáculo transmitido por televisión",
+    "posicion": null,
+    "primero": "Hamlet"
+   },
+   {
+    "id": "q15",
+    "texto": "huérfano que descubre en su cumpleaños que es hechicero y va a un internado mágico",
+    "posicion": null,
+    "primero": "Hamlet"
+   },
+   {
+    "id": "q16",
+    "texto": "a boy wizard who attends a school of magic",
+    "posicion": null,
+    "primero": "Hamlet"
+   },
+   {
+    "id": "q17",
+    "texto": "an old fisherman fights a huge fish for days at sea",
+    "posicion": 10,
+    "primero": "Hamlet"
+   },
+   {
+    "id": "q18",
+    "texto": "a society that bans books and burns them",
+    "posicion": null,
+    "primero": "Hamlet"
+   },
+   {
+    "id": "q19",
+    "texto": "a girl who grows up alone in a swamp is accused of murder",
+    "posicion": null,
+    "primero": "Hamlet"
+   },
+   {
+    "id": "q20",
+    "texto": "una máquina de compañía alimentada por luz cuida a una chica enferma",
+    "posicion": null,
+    "primero": "Hamlet"
+   },
+   {
+    "id": "q21",
+    "texto": "dos amigos de la infancia crean juntos juegos de computadora durante décadas",
+    "posicion": null,
+    "primero": "Hamlet"
+   },
+   {
+    "id": "q22",
+    "texto": "novelista que se apropia de la obra inédita de una colega fallecida",
+    "posicion": null,
+    "primero": "Hamlet"
+   },
+   {
+    "id": "q23",
+    "texto": "la aventura de Huck Finn narrada por el hombre que escapa de la esclavitud",
+    "posicion": null,
+    "primero": "Hamlet"
+   },
+   {
+    "id": "q24",
+    "texto": "científica marginada en los años sesenta que termina dando clases de cocina en televisión",
+    "posicion": null,
+    "primero": "Hamlet"
+   },
+   {
+    "id": "q25",
+    "texto": "entre la vida y la muerte hay un lugar con libros de todas las vidas posibles",
+    "posicion": null,
+    "primero": "Hamlet"
+   },
+   {
+    "id": "q26",
+    "texto": "por qué unas sociedades conquistaron a otras: agricultura, enfermedades y geografía",
+    "posicion": null,
+    "primero": "Hamlet"
+   },
+   {
+    "id": "q27",
+    "texto": "cómo encontrar un propósito incluso en el sufrimiento más extremo",
+    "posicion": null,
+    "primero": "Hamlet"
+   },
+   {
+    "id": "q28",
+    "texto": "reflexiones de un emperador sobre la serenidad y aceptar lo que no controlamos",
+    "posicion": null,
+    "primero": "Hamlet"
+   },
+   {
+    "id": "q29",
+    "texto": "cómo debe actuar un gobernante para mantenerse en el poder",
+    "posicion": null,
+    "primero": "Hamlet"
+   },
+   {
+    "id": "q30",
+    "texto": "una introducción a la historia del pensamiento occidental para jóvenes",
+    "posicion": null,
+    "primero": "Hamlet"
+   },
+   {
+    "id": "q31",
+    "texto": "campesinos que se levantan en armas durante la revolución en México",
+    "posicion": null,
+    "primero": "Hamlet"
+   },
+   {
+    "id": "q32",
+    "texto": "el asesinato del dictador de República Dominicana",
+    "posicion": null,
+    "primero": "Hamlet"
+   },
+   {
+    "id": "q33",
+    "texto": "cadetes que sufren abusos en una academia militar de Lima",
+    "posicion": null,
+    "primero": "Hamlet"
+   },
+   {
+    "id": "q34",
+    "texto": "madre tiránica encierra a sus hijas en luto y el deseo provoca una tragedia",
+    "posicion": null,
+    "primero": "Hamlet"
+   },
+   {
+    "id": "q35",
+    "texto": "un hijo busca a su padre en un pueblo donde solo quedan fantasmas",
+    "posicion": null,
+    "primero": "Hamlet"
+   },
+   {
+    "id": "q36",
+    "texto": "aparece el cuerpo de una curandera en un pueblo veracruzano",
+    "posicion": null,
+    "primero": "Hamlet"
+   },
+   {
+    "id": "q37",
+    "texto": "dos familias de un pueblo vasco separadas por un atentado",
+    "posicion": null,
+    "primero": "Hamlet"
+   },
+   {
+    "id": "q38",
+    "texto": "submarinistas italianos atacan buques ingleses en la bahía de Gibraltar",
+    "posicion": null,
+    "primero": "Hands-On Machine Learning with Scikit-Learn, Keras, and TensorFlow"
+   },
+   {
+    "id": "q39",
+    "texto": "toda una ciudad pierde repentinamente la vista",
+    "posicion": null,
+    "primero": "Hamlet"
+   },
+   {
+    "id": "q40",
+    "texto": "un padre y su niño caminan por un mundo cubierto de ceniza tras el fin de la civilización",
+    "posicion": null,
+    "primero": "Hamlet"
+   },
+   {
+    "id": "q41",
+    "texto": "un hombre con un sentido del olfato sobrehumano asesina para lograr una fragancia",
+    "posicion": null,
+    "primero": "Hamlet"
+   },
+   {
+    "id": "q42",
+    "texto": "quiero aprender a programar desde cero con proyectos prácticos",
+    "posicion": null,
+    "primero": "Hamlet"
+   },
+   {
+    "id": "q43",
+    "texto": "cómo diseñar sistemas distribuidos con replicación y particionamiento",
+    "posicion": null,
+    "primero": "Hamlet"
+   },
+   {
+    "id": "q44",
+    "texto": "pequeños cambios diarios que se convierten en buenas costumbres",
+    "posicion": null,
+    "primero": "Hamlet"
+   },
+   {
+    "id": "q45",
+    "texto": "acontecimientos improbables que nadie predice y cambian la historia",
+    "posicion": null,
+    "primero": "Hamlet"
+   },
+   {
+    "id": "q46",
+    "texto": "hechicera hija del sol desterrada que transforma a los marineros en animales",
+    "posicion": null,
+    "primero": "Hamlet"
+   },
+   {
+    "id": "q47",
+    "texto": "el amor entre Aquiles y Patroclo",
+    "posicion": null,
+    "primero": "Hamlet"
+   },
+   {
+    "id": "q48",
+    "texto": "niña genial que adora leer, tiene padres horribles y poderes con la mente",
+    "posicion": null,
+    "primero": "Hamlet"
+   },
+   {
+    "id": "q49",
+    "texto": "planeta congelado cuyos habitantes no tienen sexo definido",
+    "posicion": null,
+    "primero": "Hamlet"
+   },
+   {
+    "id": "q50",
+    "texto": "un océano alienígena que materializa los recuerdos de los científicos",
+    "posicion": null,
+    "primero": "Hamlet"
+   },
+   {
+    "id": "q51",
+    "texto": "psicoterapeuta intenta que hable una artista que mató a su esposo",
+    "posicion": null,
+    "primero": "Hamlet"
+   },
+   {
+    "id": "q52",
+    "texto": "niña judía que escribe mientras su familia se esconde de los nazis",
+    "posicion": null,
+    "primero": "Hamlet"
+   },
+   {
+    "id": "q53",
+    "texto": "los químicos agrícolas están matando a los pájaros",
+    "posicion": null,
+    "primero": "Hamlet"
+   },
+   {
+    "id": "q54",
+    "texto": "oficinista viudo a punto de retirarse vive un último amor",
+    "posicion": null,
+    "primero": "Hamlet"
+   },
+   {
+    "id": "q55",
+    "texto": "joven estudiante que vive con parientes miserables en la Barcelona de la posguerra",
+    "posicion": null,
+    "primero": "Hands-On Machine Learning with Scikit-Learn, Keras, and TensorFlow"
+   },
+   {
+    "id": "q56",
+    "texto": "academia militar donde los cadetes se vinculan con dragones",
+    "posicion": null,
+    "primero": "Hamlet"
+   },
+   {
+    "id": "q57",
+    "texto": "un escritor enloquece en un hotel aislado por la nieve",
+    "posicion": null,
+    "primero": "Hamlet"
+   },
+   {
+    "id": "q58",
+    "texto": "la historia de los libros y las bibliotecas en la antigüedad",
+    "posicion": null,
+    "primero": "Hamlet"
+   },
+   {
+    "id": "q59",
+    "texto": "la evolución explicada desde la perspectiva de los genes",
+    "posicion": null,
+    "primero": "Hamlet"
+   },
+   {
+    "id": "q60",
+    "texto": "marcianos invaden Inglaterra con máquinas de tres patas",
+    "posicion": 7,
+    "primero": "Hamlet"
+   }
+  ]
+ },
+ "latencia_consulta": {
+  "n": 180,
+  "ms_media": 10.350265558938393,
+  "ms_p95": 11.718299938365817
+ },
+ "vram_gb": {
+  "tras_cargar": 0.4463162422180176,
+  "pico": 0.5107507705688477
+ },
+ "ram_proceso_gb": 1.5940284729003906
+}
