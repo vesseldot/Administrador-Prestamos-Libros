@@ -1,4 +1,4 @@
-"""Revisa que las dependencias, Redis, el modelo y los secretos estén listos.
+"""Revisa que las dependencias, MongoDB, el modelo y los secretos estén listos.
 
 Uso:  python verificar.py
 """
@@ -7,7 +7,7 @@ import sys
 
 DEPENDENCIAS = [("tkinter", "viene con Python (reinstala marcando 'tcl/tk')"),
                 ("chromadb", "pip install -r requirements.txt"),
-                ("redis", "pip install -r requirements.txt"),
+                ("pymongo", "pip install -r requirements.txt"),
                 ("sentence_transformers", "pip install -r requirements.txt"),
                 ("torch", "pip install -r requirements.txt"),
                 ("cryptography", "pip install -r requirements.txt"),
@@ -37,7 +37,8 @@ def main() -> int:
     import config
     import gestor_modelos
     import seguridad
-    from db_redis import ErrorBaseOcupada, Llaves, conectar_redis, preparar_base
+    from db_mongo import (ErrorReplicaSet, conectar_mongo, direccion_segura, preparar_base,
+                          verificar_replica_set)
     from modelos import MODELO_POR_DEFECTO, resolver_dispositivo
 
     print("\nConfiguración")
@@ -50,20 +51,19 @@ def main() -> int:
         linea(True, "variables válidas")
     todo_bien = todo_bien and not errores
 
-    print("\nRedis")
+    print("\nMongoDB")
     try:
-        r = conectar_redis()
-        linea(True, f"responde en {config.REDIS_HOST}:{config.REDIS_PORT}, base {config.REDIS_DB}")
-        try:
-            preparar_base(r, Llaves())
-            linea(True, f"la base solo contiene llaves con el prefijo '{config.REDIS_PREFIJO}'")
-        except ErrorBaseOcupada as error:
-            todo_bien = linea(False, "base de datos ocupada", str(error))
+        cliente = conectar_mongo()
+        linea(True, f"responde en {direccion_segura()} (versión {cliente.server_info()['version']})")
+        verificar_replica_set(cliente)
+        linea(True, "es un replica set: admite transacciones")
+        preparar_base(cliente[config.MONGO_DB])
+        linea(True, f"colecciones, esquemas e índices listos en la base '{config.MONGO_DB}'")
+    except ErrorReplicaSet as error:
+        todo_bien = linea(False, "sin replica set", str(error))
     except Exception as error:  # noqa: BLE001
-        linea(False, f"no responde en {config.REDIS_HOST}:{config.REDIS_PORT} ({type(error).__name__})",
-              "Inicia tu servidor de Redis (servicio local, Memurai, WSL o docker compose up -d) y revisa "
-              "REDIS_HOST, REDIS_PORT, REDIS_USUARIO y REDIS_PASSWORD en .env.")
-        todo_bien = False
+        todo_bien = linea(False, f"no se pudo usar MongoDB en {direccion_segura()} ({type(error).__name__})",
+                          "Inicia el servidor (docker compose up -d) y revisa MONGO_URI en .env.")
 
     print("\nModelo de embeddings")
     import torch

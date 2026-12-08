@@ -1,15 +1,27 @@
-import fakeredis
+import pytest
 
 import config
-from demo_interfaz import CONTRASENA_DEMO, PERSONAS_DEMO, crear_servicio_demo
+from demo_interfaz import CONTRASENA_DEMO, PERSONAS_DEMO, borrar_base_demo, crear_servicio_demo
 
 
-def test_demo_aislada_con_datos(monkeypatch):
+@pytest.fixture
+def crear(cliente_mongo):
+    """Crea demostraciones y borra su base temporal al terminar la prueba."""
+    creados = []
+
+    def _crear(**opciones):
+        creados.append(crear_servicio_demo(**opciones))
+        return creados[-1]
+    yield _crear
+    for servicio in creados:
+        borrar_base_demo(servicio)
+
+
+def test_demo_aislada_con_datos(crear, monkeypatch):
     original = config.ARCHIVO_MODELO_ACTIVO
     monkeypatch.setattr(config, "ARCHIVO_MODELO_ACTIVO", original)
-    servicio = crear_servicio_demo()
-    assert isinstance(servicio.r, fakeredis.FakeRedis)
-    assert servicio.llaves.prefijo == "demo:"
+    servicio = crear()
+    assert servicio.db.name.startswith("biblioteca_demo_") and servicio.db.name != config.MONGO_DB
     assert servicio.contar_libros() == 200 and servicio.contar_personas() == len(PERSONAS_DEMO)
     assert any(p["vencido"] for p in servicio.prestamos_activos())
     assert servicio.acceso.intentar(CONTRASENA_DEMO)[0]
@@ -17,6 +29,6 @@ def test_demo_aislada_con_datos(monkeypatch):
     assert servicio.buscar_libros("bomberos queman libros", 3)
 
 
-def test_demo_sin_datos():
-    servicio = crear_servicio_demo(con_datos=False)
+def test_demo_sin_datos(crear):
+    servicio = crear(con_datos=False)
     assert servicio.contar_libros() == 0 and servicio.contar_personas() == 0

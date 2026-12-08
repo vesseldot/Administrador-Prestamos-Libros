@@ -1,5 +1,8 @@
+import threading
+
 import pytest
 
+import db_prestamos
 from conftest import libro_ejemplo, persona_ejemplo
 
 
@@ -13,10 +16,7 @@ def con_datos(servicio):
 
 
 def _disponible(servicio, libro_id):
-    redis_ = servicio.catalogo.obtener(libro_id)["disponible"]
-    chroma = servicio.indice.obtener(libro_id)["metadatos"]["disponible"]
-    assert redis_ == chroma
-    return redis_
+    return servicio.catalogo.obtener(libro_id)["disponible"]
 
 
 def test_prestamo_multiple_en_una_operacion(con_datos):
@@ -130,7 +130,7 @@ def test_personas_con_prestamos_y_estadisticas(con_datos):
 def test_vencimiento_derivado(con_datos):
     servicio, ana, _ = con_datos
     prestamo = servicio.prestar(ana, ["libro01"])[0]
-    servicio.r.hset(servicio.llaves.prestamo(prestamo["id"]), "fecha_limite", "2000-01-01")
+    servicio.db.prestamos.update_one({"_id": prestamo["id"]}, {"$set": {"fecha_limite": "2000-01-01"}})
     activo = servicio.prestamos.activos_de(ana)[0]
     assert activo["vencido"] and activo["estado_visible"] == "Vencido"
 
@@ -140,3 +140,42 @@ def test_buscar_solo_disponibles_excluye_prestados(con_datos):
     servicio.prestar(ana, ["libro01"])
     ids = [l["id"] for l in servicio.buscar_libros("astronauta marte", 5, solo_disponibles=True)]
     assert "libro01" not in ids and len(ids) == 4
+
+
+def test_la_transaccion_revierte_todo_si_falla_a_la_mitad(con_datos, monkeypatch):
+    servicio, ana, _ = con_datos
+
+    original = db_prestamos.siguiente_numero
+    llamadas = []
+
+    def falla_en_el_segundo(*args, **kwargs):
+        llamadas.append(1)
+        if len(llamadas) == 2:  # el primer libro ya se marcó y su préstamo ya se escribió
+            raise RuntimeError("corte a media transacción")
+        return original(*args, **kwargs)
+    monkeypatch.setattr(db_prestamos, "siguiente_numero", falla_en_el_segundo)
+    with pytest.raises(RuntimeError):
+        servicio.prestar(ana, ["libro01", "libro02"])
+    assert _disponible(servicio, "libro01") and _disponible(servicio, "libro02")
+    assert servicio.db.prestamos.count_documents({}) == 0
+
+
+def test_el_limite_se_respeta_con_operaciones_simultaneas(con_datos):
+    servicio, ana, _ = con_datos
+    barrera = threading.Barrier(2)
+
+    def prestar(ids):
+        barrera.wait()
+        try:
+            servicio.prestar(ana, ids)
+        except ValueError:
+            pass
+
+    hilos = [threading.Thread(target=prestar, args=(ids,))
+             for ids in (["libro01", "libro02"], ["libro03", "libro04"])]
+    for hilo in hilos:
+        hilo.start()
+    for hilo in hilos:
+        hilo.join()
+    assert len(servicio.prestamos.activos_de(ana)) == 2
+    assert servicio.db.libros.count_documents({"disponible": False}) == 2

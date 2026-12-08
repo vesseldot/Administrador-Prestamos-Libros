@@ -5,6 +5,7 @@ Ningún secreto se define en este archivo. `validar()` revisa los valores y regr
 mensajes claros para el usuario.
 """
 import os
+import re
 from pathlib import Path
 
 try:
@@ -62,14 +63,10 @@ def _ruta(nombre: str, defecto: Path | None) -> Path | None:
     return ruta if ruta.is_absolute() else (BASE_DIR / ruta).resolve()
 
 
-REDIS_HOST = _texto("REDIS_HOST", "localhost")
-REDIS_PORT = _entero("REDIS_PORT", 6379, 1, 65535)
-REDIS_DB = _entero("REDIS_DB", 2, 0, 15)
-REDIS_PASSWORD = os.environ.get("REDIS_PASSWORD") or None
-REDIS_USUARIO = os.environ.get("REDIS_USUARIO") or None
-REDIS_SSL = _booleano("REDIS_SSL", False)
-REDIS_PREFIJO = _texto("REDIS_PREFIJO", "bib:")
-REDIS_TIMEOUT_SEGUNDOS = _entero("REDIS_TIMEOUT", 3, 1, 60)
+# directConnection permite usar el replica set de un solo nodo sin resolver nombres internos.
+MONGO_URI = _texto("MONGO_URI", "mongodb://localhost:27017/?directConnection=true")
+MONGO_DB = _texto("MONGO_DB", "biblioteca")
+MONGO_TIMEOUT_SEGUNDOS = _entero("MONGO_TIMEOUT", 5, 1, 60)
 
 CHROMA_PATH = str(_ruta("BIBLIOTECA_CHROMA_PATH", BASE_DIR / "chroma_db"))
 ARCHIVO_MODELO_ACTIVO = Path(CHROMA_PATH).parent / "modelo_activo.txt"
@@ -77,7 +74,6 @@ ARCHIVO_MODELO_ACTIVO = Path(CHROMA_PATH).parent / "modelo_activo.txt"
 DIR_SECRETOS = _ruta("BIBLIOTECA_DIR_SECRETOS", BASE_DIR / "secrets")
 ARCHIVO_LLAVE_AES = DIR_SECRETOS / "biblioteca_aes.key"
 ARCHIVO_HASH_OPERADOR = DIR_SECRETOS / "operador.hash"
-ARCHIVO_LLAVE_LEGADA = BASE_DIR / "clave.key"
 
 MODELO_POR_DEFECTO = _texto("BIBLIOTECA_MODELO", "qwen3-embedding-0.6b")
 DIR_MODELOS = _ruta("BIBLIOTECA_DIR_MODELOS", None)
@@ -96,7 +92,6 @@ MAX_INTENTOS_ACCESO = 5
 SEGUNDOS_ESPERA_TRAS_FALLOS = 30
 
 DIR_DATOS = BASE_DIR / "datos"
-DIR_PORTADAS = _ruta("BIBLIOTECA_DIR_PORTADAS", BASE_DIR / "portadas")
 DESCARGAR_PORTADAS = _booleano("BIBLIOTECA_DESCARGAR_PORTADAS", True)
 
 os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
@@ -115,16 +110,17 @@ def _escribible(ruta: Path) -> bool:
 def validar() -> list[str]:
     """Regresa la lista de problemas de configuración (vacía si todo está bien)."""
     errores = list(_ERRORES)
-    if not REDIS_PREFIJO.endswith(":") or len(REDIS_PREFIJO) < 2:
-        errores.append(f"REDIS_PREFIJO='{REDIS_PREFIJO}' debe terminar en ':' (ej. bib:).")
+    if not MONGO_URI.startswith(("mongodb://", "mongodb+srv://")):
+        errores.append("MONGO_URI debe empezar con mongodb:// o mongodb+srv://")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,60}", MONGO_DB):
+        errores.append(f"MONGO_DB='{MONGO_DB}' solo admite letras, números, guion y guion bajo.")
     if DISPOSITIVO not in ("auto", "cuda", "cpu"):
         errores.append(f"BIBLIOTECA_DISPOSITIVO='{DISPOSITIVO}' debe ser auto, cuda o cpu.")
     from modelos import MODELOS
     if MODELO_POR_DEFECTO not in MODELOS:
         errores.append(f"BIBLIOTECA_MODELO='{MODELO_POR_DEFECTO}' no existe. Opciones: {', '.join(MODELOS)}.")
     for nombre, ruta in (("BIBLIOTECA_CHROMA_PATH", Path(CHROMA_PATH)), ("BIBLIOTECA_DIR_SECRETOS", DIR_SECRETOS),
-                         ("BIBLIOTECA_DIR_MODELOS", DIR_MODELOS),
-                         ("BIBLIOTECA_DIR_PORTADAS", DIR_PORTADAS)):
+                         ("BIBLIOTECA_DIR_MODELOS", DIR_MODELOS)):
         if ruta is not None and not _escribible(ruta):
             errores.append(f"{nombre}: no hay permiso de escritura en {ruta}.")
     clave = os.environ.get("BIBLIOTECA_AES_KEY")

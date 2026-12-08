@@ -74,6 +74,7 @@ def evaluar(nombre, clave, instruccion, libros, consultas) -> dict:
     try:
         inicio = time.perf_counter()
         indice.agregar(libros)
+        titulos = {libro["id"]: libro["titulo"] for libro in libros}
         indexado = time.perf_counter() - inicio
 
         aciertos = {k: 0 for k in CORTES}
@@ -97,7 +98,7 @@ def evaluar(nombre, clave, instruccion, libros, consultas) -> dict:
             categoria["hit5"] += bool(posicion and posicion <= 5)
             if posicion != 1:
                 fallos.append({"id": consulta["id"], "texto": consulta["texto"], "posicion": posicion,
-                               "primero": resultados[0]["metadatos"]["titulo"] if resultados else "",
+                               "primero": titulos[resultados[0]["id"]] if resultados else "",
                                "similitud": resultados[0]["similitud"] if resultados else 0})
     finally:
         cliente.delete_collection(indice.coleccion.name)

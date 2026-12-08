@@ -90,7 +90,8 @@ def test_datos_del_libro_se_actualizan_sin_recalcular_vectores(servicio, monkeyp
     servicio.cambiar_modelo(QWEN)
 
     assert calculados == []
-    assert servicio.indice.obtener("libro01")["metadatos"]["titulo"] == "Titulo corregido"
+    assert servicio.obtener_libro("libro01")["titulo"] == "Titulo corregido"
+    assert servicio.indice.obtener("libro01")["metadatos"] == {"id": "libro01"}
 
 
 def test_interrupcion_conserva_lo_avanzado_y_la_siguiente_continua(servicio, monkeypatch):

@@ -5,7 +5,7 @@ from tkinter import filedialog, ttk
 import config
 from seguridad import AVISO_PRIVACIDAD, enmascarar_correo, enmascarar_telefono
 from ui import tema
-from ui.componentes import (Ayuda, Boton, Formulario, Tabla, cabecera_dialogo, caja_texto, centrar,
+from ui.componentes import (Ayuda, Boton, Formulario, Portada, Tabla, cabecera_dialogo, caja_texto, centrar,
                             confirmar, escribir, informar, tarjeta)
 from ui.tema import COLOR
 from ui.vistas.base import Vista, etiqueta_estado, fecha_corta
@@ -36,7 +36,12 @@ COLUMNAS = [("id", "ID", 70, "w", False), ("nombre_completo", "Nombre", 230), ("
 TODOS = "Todos"
 
 
-def mostrar_aviso(padre):
+def mostrar_aviso(padre, pedir_aceptacion: bool = False) -> bool:
+    """Muestra el aviso de privacidad.
+
+    Con `pedir_aceptacion` espera la respuesta y devuelve True solo si el titular lo acepta;
+    se usa antes de capturar cualquier dato personal.
+    """
     ventana = tk.Toplevel(padre)
     ventana.withdraw()
     ventana.title("Aviso de privacidad")
@@ -46,25 +51,43 @@ def mostrar_aviso(padre):
                      "Posesión de los Particulares", "escudo")
     caja = tarjeta(ventana, 0)
     caja.pack(fill="both", expand=True, padx=16, pady=14)
-    texto = caja_texto(caja, 24, width=82)
+    texto = caja_texto(caja, 22, width=82)
     texto.configure(highlightthickness=0, padx=18, pady=14, spacing1=2)
     escribir(texto, AVISO_PRIVACIDAD)
     barra = ttk.Scrollbar(caja, orient="vertical", command=texto.yview)
     texto.configure(yscrollcommand=barra.set)
     texto.pack(side="left", fill="both", expand=True)
     barra.pack(side="right", fill="y")
-    Boton(ventana, "Cerrar", variante="primario", fondo=COLOR["fondo"], comando=ventana.destroy).pack(
-        anchor="e", padx=16, pady=(0, 16))
+    aceptado = []
+
+    def aceptar():
+        aceptado.append(True)
+        ventana.destroy()
+
+    pie = tk.Frame(ventana, bg=COLOR["fondo"])
+    pie.pack(fill="x", padx=16, pady=(0, 16))
+    if pedir_aceptacion:
+        Boton(pie, "Acepto y continuar", icono="aceptar", variante="primario", fondo=COLOR["fondo"],
+              comando=aceptar).pack(side="right")
+        Boton(pie, "No acepto", variante="secundario", fondo=COLOR["fondo"], comando=ventana.destroy).pack(
+            side="right", padx=(0, 8))
+        tk.Label(pie, text="Debe aceptarse antes de capturar cualquier dato.", font=tema.f(9),
+                 fg=COLOR["suave"], bg=COLOR["fondo"]).pack(side="left")
+    else:
+        Boton(pie, "Cerrar", variante="primario", fondo=COLOR["fondo"], comando=ventana.destroy).pack(side="right")
     ventana.bind("<Escape>", lambda e: ventana.destroy())
     centrar(ventana, padre)
     ventana.deiconify()
     ventana.grab_set()
+    if pedir_aceptacion:
+        padre.wait_window(ventana)
+    return bool(aceptado)
 
 
 class FichaPersona(tk.Toplevel):
     """Derecho ARCO de acceso: todos los datos de la persona y su historial de préstamos."""
 
-    def __init__(self, padre, persona: dict, historial: list[dict], maximo: int):
+    def __init__(self, padre, persona: dict, historial: list[dict], maximo: int, obtener_foto):
         super().__init__(padre)
         self.withdraw()
         self.title(f"Ficha de {persona['id']}")
@@ -92,10 +115,20 @@ class FichaPersona(tk.Toplevel):
             ("Registro", fecha_corta(persona["fecha_registro"])),
             ("Última rectificación", fecha_corta(persona.get("fecha_actualizacion", ""))),
         ]
+        foto = Portada(datos, 110, 138)
+        foto.grid(row=0, column=2, rowspan=len(filas), sticky="ne", padx=(18, 0))
+        if persona.get("tiene_fotografia"):
+            try:
+                foto.mostrar(obtener_foto(*foto.tamano), "Sin fotografía")
+            except Exception:  # noqa: BLE001  (alterada o cifrada con otra llave)
+                foto.mostrar(None, "La fotografía no superó la verificación")
+        else:
+            foto.mostrar(None, "Sin fotografía")
+        self.foto = foto
         for n, (etiqueta, valor) in enumerate(filas):
             ttk.Label(datos, text=etiqueta, style="Suave.TLabel").grid(row=n, column=0, sticky="nw",
                                                                       padx=(0, 18), pady=2)
-            ttk.Label(datos, text=valor, style="Campo.TLabel", wraplength=420, justify="left").grid(
+            ttk.Label(datos, text=valor, style="Campo.TLabel", wraplength=380, justify="left").grid(
                 row=n, column=1, sticky="w", pady=2)
         prestamos = tarjeta(self, 14)
         prestamos.pack(fill="both", padx=16, pady=8)
@@ -218,14 +251,25 @@ class VistaPersonas(Vista):
         fila = self.tabla.fila_seleccionada()
         return fila["id"] if fila else None
 
+    def _campos(self, foto_actual: bytes | None = None) -> list[tuple]:
+        """Campos del formulario más la fotografía, antes de la casilla del aviso."""
+        foto = ("fotografia", "Fotografía", "foto",
+                {"vista_previa": self.servicio.vista_previa_foto, "actual": foto_actual})
+        return [*CAMPOS_FORMULARIO[:-1], foto, CAMPOS_FORMULARIO[-1]]
+
     def alta(self):
+        # LFPDPPP: el aviso se presenta y se acepta antes de capturar cualquier dato.
+        if not mostrar_aviso(self, pedir_aceptacion=True):
+            return
+
         def guardar(datos, formulario):
             persona_id = self.servicio.registrar_persona(datos)
             formulario.destroy()
             self.exito(f"Persona registrada con el identificador {persona_id}.")
             self.refrescar()
             self.tabla.seleccionar(persona_id)
-        Formulario(self, "Registrar persona", CAMPOS_FORMULARIO, guardar, columnas=2, icono="personas",
+        Formulario(self, "Registrar persona", self._campos(), guardar, columnas=2, icono="personas",
+                   valores={"acepta_aviso_privacidad": True},
                    extra=("Leer aviso de privacidad", lambda: mostrar_aviso(self), "escudo"))
 
     def editar(self):
@@ -235,6 +279,10 @@ class VistaPersonas(Vista):
         persona = self.servicio.obtener_persona(persona_id)
         if not persona:
             return self.refrescar()
+        try:
+            foto = self.servicio.foto_persona(persona_id, tema.px(88) - 2, tema.px(110) - 2)
+        except Exception:  # noqa: BLE001  (alterada: se puede reemplazar desde el formulario)
+            foto = None
 
         def guardar(datos, formulario):
             self.servicio.actualizar_persona(persona_id, datos)
@@ -242,7 +290,7 @@ class VistaPersonas(Vista):
             self.exito("Datos rectificados correctamente.")
             self.refrescar()
             self.tabla.seleccionar(persona_id)
-        Formulario(self, f"Rectificar datos de {persona_id}", CAMPOS_FORMULARIO, guardar, valores=persona,
+        Formulario(self, f"Rectificar datos de {persona_id}", self._campos(foto), guardar, valores=persona,
                    columnas=2, icono="editar",
                    extra=("Leer aviso de privacidad", lambda: mostrar_aviso(self), "escudo"))
 
@@ -253,7 +301,8 @@ class VistaPersonas(Vista):
         persona = self.servicio.obtener_persona(persona_id)
         if persona:
             FichaPersona(self, persona, self.servicio.historial_prestamos(persona_id),
-                         config.MAX_LIBROS_POR_PERSONA)
+                         config.MAX_LIBROS_POR_PERSONA,
+                         lambda ancho, alto: self.servicio.foto_persona(persona_id, ancho, alto))
 
     def exportar(self):
         persona_id = self._seleccionada()

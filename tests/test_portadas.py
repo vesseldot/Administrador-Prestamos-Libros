@@ -78,8 +78,8 @@ def test_rechaza_imagenes_demasiado_grandes(monkeypatch):
 
 # --- Almacén --------------------------------------------------------------------------------------------
 
-def test_guarda_informa_y_quita(tmp_path):
-    almacen = AlmacenPortadas(tmp_path)
+def test_guarda_informa_y_quita(base_mongo):
+    almacen = AlmacenPortadas(base_mongo)
     assert almacen.info("libro01") is None and almacen.miniatura_png("libro01", 100, 150) is None
     almacen.guardar("libro01", imagen(), ORIGEN_OPERADOR)
     assert almacen.existe("libro01") and almacen.ids() == {"libro01"}
@@ -90,8 +90,8 @@ def test_guarda_informa_y_quita(tmp_path):
     assert not almacen.existe("libro01") and almacen.quitar("libro01") is False
 
 
-def test_la_miniatura_cambia_al_reemplazar_la_imagen(tmp_path):
-    almacen = AlmacenPortadas(tmp_path)
+def test_la_miniatura_cambia_al_reemplazar_la_imagen(base_mongo):
+    almacen = AlmacenPortadas(base_mongo)
     almacen.guardar("libro01", imagen(color=(255, 0, 0)), ORIGEN_OPERADOR)
     primera = almacen.miniatura_png("libro01", 60, 90)
     almacen.guardar("libro01", imagen(color=(0, 0, 255)), ORIGEN_OPERADOR)
@@ -99,9 +99,9 @@ def test_la_miniatura_cambia_al_reemplazar_la_imagen(tmp_path):
 
 
 @pytest.mark.parametrize("identificador", ["../fuera", "libro 1", "a/b", ""])
-def test_rechaza_identificadores_que_no_son_de_libro(tmp_path, identificador):
+def test_rechaza_identificadores_que_no_son_de_libro(base_mongo, identificador):
     with pytest.raises(ValueError):
-        AlmacenPortadas(tmp_path).guardar(identificador, imagen(), ORIGEN_OPERADOR)
+        AlmacenPortadas(base_mongo).guardar(identificador, imagen(), ORIGEN_OPERADOR)
 
 
 # --- Open Library ---------------------------------------------------------------------------------------
@@ -144,8 +144,7 @@ def test_error_de_red():
 # --- Servicio -------------------------------------------------------------------------------------------
 
 @pytest.fixture
-def con_portadas(servicio, tmp_path):
-    servicio.portadas = AlmacenPortadas(tmp_path / "portadas_servicio")
+def con_portadas(servicio):
     return servicio
 
 

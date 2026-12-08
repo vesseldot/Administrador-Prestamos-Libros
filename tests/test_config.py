@@ -8,7 +8,7 @@ import pytest
 import config
 from conftest import libro_ejemplo
 
-VARIABLES = ["REDIS_PORT", "REDIS_DB", "REDIS_PREFIJO", "BIBLIOTECA_DISPOSITIVO", "BIBLIOTECA_MODELO",
+VARIABLES = ["MONGO_URI", "MONGO_DB", "MONGO_TIMEOUT", "BIBLIOTECA_DISPOSITIVO", "BIBLIOTECA_MODELO",
              "BIBLIOTECA_PERMITIR_DESCARGA", "BIBLIOTECA_AES_KEY", "BIBLIOTECA_CHROMA_PATH"]
 
 
@@ -29,15 +29,15 @@ def recargar(monkeypatch):
 def test_valores_por_defecto_validos(recargar):
     modulo = recargar()
     assert modulo.validar() == []
-    assert modulo.REDIS_DB == 2 and modulo.REDIS_PREFIJO == "bib:"
+    assert modulo.MONGO_DB == "biblioteca" and modulo.MONGO_URI.startswith("mongodb://")
 
 
 def test_errores_claros(recargar):
-    modulo = recargar(REDIS_PORT="abc", REDIS_DB="20", REDIS_PREFIJO="bib", BIBLIOTECA_DISPOSITIVO="tpu",
+    modulo = recargar(MONGO_URI="localhost:27017", MONGO_DB="con espacios", MONGO_TIMEOUT="abc", BIBLIOTECA_DISPOSITIVO="tpu",
                       BIBLIOTECA_MODELO="no-existe", BIBLIOTECA_PERMITIR_DESCARGA="quizas",
                       BIBLIOTECA_AES_KEY="corta")
     errores = " | ".join(modulo.validar())
-    for fragmento in ("REDIS_PORT", "REDIS_DB", "REDIS_PREFIJO", "BIBLIOTECA_DISPOSITIVO", "BIBLIOTECA_MODELO",
+    for fragmento in ("MONGO_URI", "MONGO_DB", "MONGO_TIMEOUT", "BIBLIOTECA_DISPOSITIVO", "BIBLIOTECA_MODELO",
                       "BIBLIOTECA_PERMITIR_DESCARGA", "BIBLIOTECA_AES_KEY"):
         assert fragmento in errores, fragmento
 

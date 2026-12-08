@@ -1,12 +1,12 @@
 """Componentes visuales reutilizables."""
 import base64
 import tkinter as tk
-from tkinter import ttk
+from tkinter import filedialog, ttk
 
 from ui import iconos, tema
 from ui.fondos import Animacion, mezclar
 from ui.tema import COLOR
-from validaciones import clave_natural
+from validaciones import QUITAR_FOTOGRAFIA, clave_natural
 
 
 def centrar(ventana, padre):
@@ -212,6 +212,61 @@ class Portada(tk.Frame):
         else:
             self._foto = None
             self.etiqueta.configure(image="", text=mensaje)
+
+
+class CampoFoto(tk.Frame):
+    """Selector de fotografía para un formulario.
+
+    `get()` devuelve "" si no hay cambios, la ruta del archivo elegido o QUITAR_FOTOGRAFIA.
+    `vista_previa(ruta, ancho, alto)` entrega el PNG a mostrar y lanza ValueError si no es una imagen.
+    """
+
+    TIPOS = [("Imágenes JPG o PNG", "*.jpg *.jpeg *.png"), ("Todos los archivos", "*.*")]
+
+    def __init__(self, padre, vista_previa, actual: bytes | None = None):
+        super().__init__(padre, bg=COLOR["tarjeta"])
+        self._vista_previa = vista_previa
+        self._actual = actual
+        self._valor = ""
+        self.marco = Portada(self, 88, 110)
+        self.marco.pack(side="left")
+        panel = tk.Frame(self, bg=COLOR["tarjeta"])
+        panel.pack(side="left", fill="y", padx=(12, 0))
+        Boton(panel, "Elegir archivo…", icono="imagen", comando=self.elegir).pack(anchor="w")
+        self.btn_quitar = Boton(panel, "Quitar foto", icono="eliminar", variante="enlace", tamano=9,
+                                comando=self.quitar)
+        self.btn_quitar.pack(anchor="w", pady=(4, 0))
+        self.mensaje = tk.Label(panel, font=tema.f(8), bg=COLOR["tarjeta"], justify="left", anchor="w",
+                                wraplength=tema.px(360))
+        self.mensaje.pack(anchor="w", pady=(6, 0))
+        self._mostrar(actual, "JPG o PNG. Se guarda cifrada.")
+
+    def _mostrar(self, png: bytes | None, mensaje: str, error: bool = False):
+        self.marco.mostrar(png, "Sin fotografía")
+        self.mensaje.configure(text=mensaje, fg=COLOR["peligro"] if error else COLOR["suave"])
+        self.btn_quitar.habilitar(png is not None)
+
+    def elegir(self):
+        ruta = filedialog.askopenfilename(parent=self.winfo_toplevel(), title="Elegir fotografía",
+                                          filetypes=self.TIPOS)
+        if ruta:
+            self.asignar(ruta)
+
+    def asignar(self, ruta: str):
+        try:
+            png = self._vista_previa(ruta, *self.marco.tamano)
+        except ValueError as error:
+            self.mensaje.configure(text=str(error), fg=COLOR["peligro"])
+            return
+        self._valor = str(ruta)
+        self._mostrar(png, "Fotografía lista para guardarse cifrada.")
+
+    def quitar(self):
+        self._valor = QUITAR_FOTOGRAFIA if self._actual else ""
+        self._mostrar(None, "La fotografía se eliminará al guardar." if self._actual else "JPG o PNG. Se guarda cifrada.")
+
+    def get(self) -> str:
+        return self._valor
 
 
 class Ayuda:
@@ -602,7 +657,8 @@ def confirmar(padre, titulo: str, mensaje: str, texto_si: str = "Confirmar", pel
 class Formulario(tk.Toplevel):
     """Formulario modal genérico.
 
-    campos = [(clave, etiqueta, tipo, opciones)]  con tipo: entry | combo | texto | check | info
+    campos = [(clave, etiqueta, tipo, opciones)]  con tipo: entry | combo | texto | check | info | foto
+    (en "foto", opciones es un dict con los argumentos de CampoFoto).
     `al_guardar(datos, formulario)` puede lanzar ValueError; los errores se muestran en el propio
     formulario y la ventana permanece abierta.
     """
@@ -628,13 +684,13 @@ class Formulario(tk.Toplevel):
         self._cuerpo = cuerpo
         fila_actual, columna_actual = 0, 0
         for clave, etiqueta, tipo, opciones in campos:
-            ancho_completo = tipo == "texto" or columnas == 1
+            ancho_completo = tipo in ("texto", "foto") or columnas == 1
             if ancho_completo and columna_actual:
                 fila_actual, columna_actual = fila_actual + 1, 0
             col = columna_actual * 2
             obligatorio = etiqueta.endswith("*")
             marco_etiqueta = ttk.Frame(cuerpo, style="Tarjeta.TFrame")
-            marco_etiqueta.grid(row=fila_actual, column=col, sticky="nw" if tipo == "texto" else "w",
+            marco_etiqueta.grid(row=fila_actual, column=col, sticky="nw" if tipo in ("texto", "foto") else "w",
                                 pady=4, padx=(0 if col == 0 else 18, 10))
             ttk.Label(marco_etiqueta, text=etiqueta.rstrip(" *"), style="Campo.TLabel").pack(side="left")
             if obligatorio:
@@ -653,12 +709,14 @@ class Formulario(tk.Toplevel):
                 widget.variable = variable
             elif tipo == "info":
                 widget = ttk.Label(cuerpo, text=str(valor), style="Suave.TLabel")
+            elif tipo == "foto":
+                widget = CampoFoto(cuerpo, **opciones)
             else:
                 widget = ttk.Entry(cuerpo, width=ancho_campo)
                 widget.insert(0, "" if valor is None else str(valor))
                 if opciones:
                     Ayuda(widget, opciones, retraso_ms=300)
-            span = columnas * 2 - 1 if tipo == "texto" else 1
+            span = columnas * 2 - 1 if tipo in ("texto", "foto") else 1
             widget.grid(row=fila_actual, column=col + 1, columnspan=span, sticky="we" if tipo == "texto" else "w",
                         pady=4)
             if clave in bloqueados:

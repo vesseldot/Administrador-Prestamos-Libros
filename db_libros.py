@@ -2,16 +2,16 @@
 
   ids        -> id del libro
   documents  -> sinopsis (se convierte en embedding)
-  metadatas  -> copia de los metadatos del libro para identificarlo y filtrarlo
+  metadatas  -> únicamente el id, para regresar a MongoDB
 
-Redis es la fuente de verdad de los metadatos; Chroma guarda una copia sincronizada.
+Chroma solo sirve para buscar por significado. La ficha completa del libro vive en
+MongoDB: la búsqueda regresa ids ordenados por parecido y con ellos se consulta allí.
 """
 import chromadb
 from chromadb.config import Settings
 
 import config
 from modelos import MODELOS, MODELO_POR_DEFECTO, ModeloEmbeddings, nombre_coleccion
-from validaciones import CAMPOS_METADATOS_LIBRO
 
 
 def leer_modelo_activo() -> str:
@@ -29,7 +29,8 @@ def guardar_modelo_activo(clave: str):
 
 
 def metadatos_de(libro: dict) -> dict:
-    return {campo: libro[campo] for campo in CAMPOS_METADATOS_LIBRO}
+    """Lo único que Chroma guarda además de la sinopsis y su vector: el id."""
+    return {"id": libro["id"]}
 
 
 def _lista(valor):
@@ -37,7 +38,7 @@ def _lista(valor):
 
 
 class GestorLibros:
-    LOTE_METADATOS = 500
+    LOTE_BORRADO = 500
 
     def __init__(self, ruta_chroma: str = config.CHROMA_PATH, clave_modelo: str | None = None,
                  fabrica_modelo=ModeloEmbeddings, cliente=None):
@@ -72,20 +73,11 @@ class GestorLibros:
     def agregar(self, libros: list[dict], progreso=None):
         self._agregar_en_lotes(self.coleccion, self.modelo, libros, progreso)
 
-    def actualizar(self, libro: dict, recalcular_embedding: bool = True):
-        if not recalcular_embedding:
-            self.coleccion.update(ids=[libro["id"]], metadatas=[metadatos_de(libro)])
-            return
+    def actualizar(self, libro: dict):
+        """Recalcula el vector. Solo hace falta cuando cambia la sinopsis."""
         self.coleccion.update(ids=[libro["id"]], documents=[libro["sinopsis"]],
                               metadatas=[metadatos_de(libro)],
                               embeddings=self.modelo.embeber_documentos([libro["sinopsis"]]))
-
-    def actualizar_metadatos(self, libro_id: str, cambios: dict):
-        actual = self.coleccion.get(ids=[libro_id], include=["metadatas"])
-        if not actual["ids"]:
-            raise KeyError(libro_id)
-        metadatos = {**actual["metadatas"][0], **cambios}
-        self.coleccion.update(ids=[libro_id], metadatas=[metadatos])
 
     def eliminar(self, ids: list[str]):
         if ids:
@@ -102,12 +94,11 @@ class GestorLibros:
             registro["embedding"] = _lista(resultado["embeddings"][0])
         return registro
 
-    def obtener_varios(self, ids: list[str]) -> dict[str, dict]:
+    def sinopsis_de(self, ids: list[str]) -> dict[str, str]:
         if not ids:
             return {}
-        resultado = self.coleccion.get(ids=list(ids), include=["documents", "metadatas"])
-        return {i: {"sinopsis": d, "metadatos": m}
-                for i, d, m in zip(resultado["ids"], resultado["documents"], resultado["metadatas"])}
+        resultado = self.coleccion.get(ids=list(ids), include=["documents"])
+        return dict(zip(resultado["ids"], resultado["documents"]))
 
     def restaurar(self, registro: dict):
         """Reinserta un documento a partir de una copia tomada con `obtener(con_embedding=True)`."""
@@ -123,25 +114,23 @@ class GestorLibros:
         return set(self.coleccion.get(include=[])["ids"])
 
     def todos(self) -> list[dict]:
-        resultado = self.coleccion.get(include=["documents", "metadatas"])
-        return [{"id": i, "sinopsis": d, "metadatos": m}
-                for i, d, m in zip(resultado["ids"], resultado["documents"], resultado["metadatas"])]
+        resultado = self.coleccion.get(include=["documents"])
+        return [{"id": i, "sinopsis": d} for i, d in zip(resultado["ids"], resultado["documents"])]
 
     def contar(self) -> int:
         return self.coleccion.count()
 
-    def buscar(self, texto: str, cantidad: int, filtro: dict | None = None) -> list[dict]:
-        """Búsqueda semántica por sinopsis. Regresa id, sinopsis, metadatos y similitud."""
+    def buscar(self, texto: str, cantidad: int) -> list[dict]:
+        """Búsqueda semántica por sinopsis. Regresa id, sinopsis y similitud, del más parecido al menos."""
         total = self.contar()
         if total == 0 or not texto.strip():
             return []
         resultado = self.coleccion.query(
             query_embeddings=[self.modelo.embeber_consulta(texto)],
-            n_results=min(cantidad, total), where=filtro or None,
-            include=["documents", "metadatas", "distances"])
-        return [{"id": i, "sinopsis": d, "metadatos": m, "similitud": round(1 - dist, 4)}
-                for i, d, m, dist in zip(resultado["ids"][0], resultado["documents"][0],
-                                         resultado["metadatas"][0], resultado["distances"][0])]
+            n_results=min(cantidad, total), include=["documents", "distances"])
+        return [{"id": i, "sinopsis": d, "similitud": round(1 - dist, 4)}
+                for i, d, dist in zip(resultado["ids"][0], resultado["documents"][0],
+                                      resultado["distances"][0])]
 
     def _sincronizar_coleccion(self, coleccion, modelo, libros: list[dict], progreso=None,
                                revision: str | None = None) -> dict:
@@ -160,14 +149,10 @@ class GestorLibros:
         vigentes = dict(zip(guardados["ids"], guardados["documents"])) if misma_revision else {}
         ids_fuente = {libro["id"] for libro in libros}
         sobrantes = [i for i in guardados["ids"] if i not in ids_fuente]
-        for inicio in range(0, len(sobrantes), self.LOTE_METADATOS):
-            coleccion.delete(ids=sobrantes[inicio:inicio + self.LOTE_METADATOS])
+        for inicio in range(0, len(sobrantes), self.LOTE_BORRADO):
+            coleccion.delete(ids=sobrantes[inicio:inicio + self.LOTE_BORRADO])
         reutilizables = [libro for libro in libros if vigentes.get(libro["id"]) == libro["sinopsis"]]
         pendientes = [libro for libro in libros if vigentes.get(libro["id"]) != libro["sinopsis"]]
-        for inicio in range(0, len(reutilizables), self.LOTE_METADATOS):
-            grupo = reutilizables[inicio:inicio + self.LOTE_METADATOS]
-            coleccion.update(ids=[libro["id"] for libro in grupo],
-                             metadatas=[metadatos_de(libro) for libro in grupo])
         self._agregar_en_lotes(coleccion, modelo, pendientes, progreso)
         if not misma_revision:
             coleccion.modify(metadata={**metadatos_coleccion, "revision": revision})

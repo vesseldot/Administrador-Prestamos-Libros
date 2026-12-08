@@ -1,15 +1,15 @@
 """Contrato de la API que consume la interfaz (ver INTEGRACION.md)."""
 import pytest
-import redis
+from pymongo.errors import ConnectionFailure, OperationFailure
 
 from conftest import libro_ejemplo, persona_ejemplo
 from servicios import describir_error
 
 
 def test_estado_del_sistema_y_modelo(servicio):
-    assert servicio.redis_disponible() is True
+    assert servicio.mongo_disponible() is True
     info = servicio.info_sistema()
-    for clave in ("redis_host", "redis_port", "redis_db", "redis_version", "prefijo", "llaves_propias", "esquema",
+    for clave in ("mongo_servidor", "mongo_db", "mongo_version", "mongo_replica_set", "colecciones", "indices",
                   "chroma_path", "coleccion", "documentos", "modelo", "dispositivo", "dir_modelos",
                   "descarga_permitida", "gpu", "python", "torch"):
         assert clave in info, clave
@@ -43,8 +43,7 @@ def test_personas_prestamos_y_actividad(servicio):
     assert len(servicio.prestamos_activos()) == 1
     assert len(servicio.historial_prestamos(pid)) == 1
     assert servicio.actividad_reciente(1)[0]["tipo"] == "prestamo"
-    assert servicio.contar_cifrado_heredado() == 0 and servicio.migrar_cifrado_heredado() == 0
-    assert servicio.estado_seguridad()["cifrado_heredado"] == 0
+    assert servicio.estado_seguridad()["fotografias"] == 0
     assert servicio.contar_libros() == 1
 
 
@@ -57,8 +56,8 @@ def test_datos_de_ejemplo(servicio):
 
 @pytest.mark.parametrize("error, categoria, tipo", [
     (ValueError("dato inválido"), "validacion", "aviso"),
-    (redis.ConnectionError("x"), "redis", "error"),
-    (redis.AuthenticationError("x"), "redis", "error"),
+    (ConnectionFailure("x"), "mongo", "error"),
+    (OperationFailure("x", code=18), "mongo", "error"),
     (RuntimeError("x"), "inesperado", "error"),
 ])
 def test_describir_error(error, categoria, tipo):

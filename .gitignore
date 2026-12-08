@@ -25,15 +25,10 @@ chroma/
 *.npy
 *.npz
 modelo_activo.txt
-# Redis (persistencia si se monta una carpeta en lugar del volumen de Docker)
-dump.rdb
-*.rdb
-appendonly.aof
-appendonlydir/
-*.aof
-redis_datos/
-redis-data/
-# Portadas descargadas o elegidas en cada instalación (derechos de sus editoriales)
+# Datos de MongoDB si se monta una carpeta en lugar del volumen de Docker
+mongo_datos/
+mongo-data/
+# Carpeta de portadas de versiones anteriores (ahora se guardan en MongoDB)
 portadas/
 # Exportaciones ARCO con datos personales
 datos_P*.json

@@ -1,5 +1,4 @@
 import pytest
-from cryptography.fernet import Fernet
 
 import seguridad
 from seguridad import Cifrador, ErrorCifrado, ErrorLlave
@@ -34,12 +33,15 @@ def test_llave_incorrecta_no_descifra(cifrador):
         Cifrador(llave_maestra=b"z" * 32).descifrar(token, "c")
 
 
-def test_lectura_de_datos_heredados_fernet():
-    llave_legada = Fernet.generate_key()
-    token_viejo = Fernet(llave_legada).encrypt("Juan".encode()).decode()
-    cifrador = Cifrador(llave_maestra=b"k" * 32, llave_legada=llave_legada)
-    assert cifrador.es_heredado(token_viejo)
-    assert cifrador.descifrar(token_viejo, "cualquier") == "Juan"
+def test_cifrado_de_archivos_binarios(cifrador):
+    original = b"\xff\xd8\xff\xe0" + bytes(range(256))
+    cifrado = cifrador.cifrar_bytes(original, "persona:P0001:fotografia")
+    assert cifrado.startswith(b"v2:") and original not in cifrado
+    assert cifrador.descifrar_bytes(cifrado, "persona:P0001:fotografia") == original
+    with pytest.raises(ErrorCifrado):
+        cifrador.descifrar_bytes(cifrado, "persona:P0002:fotografia")
+    with pytest.raises(ErrorCifrado):
+        cifrador.descifrar_bytes(cifrado[:-1] + bytes([cifrado[-1] ^ 1]), "persona:P0001:fotografia")
 
 
 def test_indice_ciego_determinista_y_sin_texto(cifrador):

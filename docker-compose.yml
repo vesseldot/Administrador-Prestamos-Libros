@@ -1,42 +1,50 @@
-# Redis para el Administrador de Préstamos de Libros.
+# MongoDB para el Administrador de Préstamos de Libros, como replica set de un solo nodo
+# (las transacciones de préstamo exigen un replica set; un servidor "suelto" no las admite).
 #
 #   Iniciar:   docker compose up -d
-#   Estado:    docker compose ps
-#   Registro:  docker compose logs -f redis
+#   Estado:    docker compose ps            (espera a ver "healthy")
+#   Registro:  docker compose logs -f mongo
+#   Consola:   docker compose exec mongo mongosh biblioteca
 #   Detener:   docker compose stop          (conserva los datos)
 #   Eliminar:  docker compose down          (conserva el volumen con los datos)
 #   Borrar TODO, incluidos los datos:  docker compose down -v
 #
-# Lee REDIS_PORT, REDIS_PASSWORD y REDIS_BIND del archivo .env de esta carpeta.
+# El primer arranque inicia el replica set solo (lo hace la comprobación de salud).
+# Si el puerto 27017 ya está ocupado, define MONGO_PUERTO en .env y ajusta MONGO_URI.
 
 name: biblioteca
 
 services:
-  redis:
-    image: redis:8-alpine
-    container_name: biblioteca-redis
-    restart: unless-stopped
-    environment:
-      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
-    command:
-      - sh
-      - -c
-      - >-
-        if [ -n "$$REDIS_PASSWORD" ];
-        then exec redis-server --appendonly yes --appendfsync everysec --save 300 10 --requirepass "$$REDIS_PASSWORD";
-        else exec redis-server --appendonly yes --appendfsync everysec --save 300 10;
-        fi
+  mongo:
+    image: mongo:9
+    container_name: biblioteca-mongo
+    command: ["--replSet", "rs0", "--bind_ip_all"]
     ports:
-      - "${REDIS_BIND:-127.0.0.1}:${REDIS_PORT:-6379}:6379"
+      # Solo accesible desde este equipo.
+      - "127.0.0.1:${MONGO_PUERTO:-27017}:27017"
     volumes:
-      - redis_datos:/data
+      - mongo_datos:/data/db
+    ulimits:
+      # El límite por defecto (1024) se agota con muchas colecciones y MongoDB deja de escribir.
+      nofile:
+        soft: 64000
+        hard: 64000
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     healthcheck:
+      # Inicia el replica set la primera vez; después solo comprueba su estado.
       test:
-        - CMD-SHELL
-        - 'if [ -n "$$REDIS_PASSWORD" ]; then redis-cli --no-auth-warning -a "$$REDIS_PASSWORD" ping; else redis-cli ping; fi | grep -q PONG'
-      interval: 10s
-      timeout: 3s
-      retries: 5
+        - CMD
+        - mongosh
+        - --quiet
+        - --eval
+        - "try { rs.status().ok } catch (e) { rs.initiate({_id: 'rs0', members: [{_id: 0, host: 'localhost:27017'}]}).ok }"
+      interval: 5s
+      timeout: 10s
+      retries: 20
 
 volumes:
-  redis_datos:
+  mongo_datos:

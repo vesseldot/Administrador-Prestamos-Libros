@@ -59,15 +59,16 @@ class VistaLibros(Vista):
         filtros = tarjeta(self.cuerpo, 14)
         filtros.pack(fill="x", pady=(0, 12))
         ttk.Label(filtros, text="Buscar", style="Campo.TLabel").pack(side="left")
-        self.texto = ttk.Entry(filtros, width=34)
+        self.texto = ttk.Entry(filtros, width=24)
         self.texto.pack(side="left", padx=(8, 16))
         self.texto.bind("<KeyRelease>", lambda e: self._programar_filtro())
         self.combos = {}
-        for clave, etiqueta in (("genero", "Género"), ("idioma", "Idioma"), ("estado", "Estado")):
+        anchos = {"genero": 15, "anio": 7, "idioma": 7, "estado": 12}
+        for clave, etiqueta in (("genero", "Género"), ("anio", "Año"), ("idioma", "Idioma"), ("estado", "Estado")):
             ttk.Label(filtros, text=etiqueta, style="Campo.TLabel").pack(side="left")
-            combo = ttk.Combobox(filtros, state="readonly", width=16 if clave == "genero" else 12, values=[TODOS])
+            combo = ttk.Combobox(filtros, state="readonly", width=anchos[clave], values=[TODOS])
             combo.set(TODOS)
-            combo.pack(side="left", padx=(8, 16))
+            combo.pack(side="left", padx=(6, 12))
             combo.bind("<<ComboboxSelected>>", lambda e: self._filtrar())
             self.combos[clave] = combo
         Boton(filtros, "Limpiar", icono="filtro", variante="enlace", comando=self._limpiar).pack(side="left")
@@ -144,6 +145,8 @@ class VistaLibros(Vista):
         for clave in ("genero", "idioma"):
             valores = sorted({l[clave] for l in self._libros if l.get(clave)})
             self.combos[clave].configure(values=[TODOS] + valores)
+        anios = sorted({l["anio"] for l in self._libros}, reverse=True)
+        self.combos["anio"].configure(values=[TODOS] + [str(a) for a in anios])
         self.combos["estado"].configure(values=[TODOS, "Disponible", "Prestado", "No disponible"])
         self._filtrar()
         if seleccionar:
@@ -157,8 +160,12 @@ class VistaLibros(Vista):
 
     def _filtrar(self):
         valor = {c: ("" if combo.get() == TODOS else combo.get()) for c, combo in self.combos.items()}
-        filtrados = self.servicio.filtrar_catalogo(self._libros, self.texto.get(), valor["genero"],
-                                                   valor["idioma"], valor["estado"])
+        try:
+            filtrados = self.servicio.filtrar_catalogo(self.texto.get(), valor["genero"], valor["anio"],
+                                                       valor["idioma"], valor["estado"])
+        except Exception as error:  # noqa: BLE001
+            self.app.manejar_error(error)
+            return
         mensaje = ("No hay libros. Registra uno o importa un lote." if not self._libros
                    else "Ningún libro coincide con los filtros.")
         self.tabla.cargar(filtrados, mensaje_vacio=mensaje)
@@ -254,7 +261,7 @@ class VistaLibros(Vista):
 
                 def listo(_):
                     formulario.destroy()
-                    self.exito("Libro actualizado en Redis y ChromaDB.")
+                    self.exito("Libro actualizado en MongoDB y ChromaDB.")
                     self.refrescar(seleccionar=libro_id)
 
                 def fallo(error):
@@ -277,7 +284,7 @@ class VistaLibros(Vista):
                      "Registra primero la devolución.", "aviso")
             return
         if not confirmar(self, "Eliminar libro", f"¿Eliminar definitivamente «{fila['titulo']}»? Se borrará de "
-                         "Redis y del índice semántico. El historial de préstamos se conserva.",
+                         "MongoDB y del índice semántico. El historial de préstamos se conserva.",
                          "Eliminar", peligro=True):
             return
 

@@ -2,21 +2,16 @@ import json
 
 import pytest
 
-from conftest import isbn_valido, libro_ejemplo
-from db_libros import metadatos_de
+from conftest import isbn_valido, libro_ejemplo, persona_ejemplo
 
 
-def _metadatos_chroma(servicio, libro_id):
-    return servicio.indice.obtener(libro_id)["metadatos"]
-
-
-def test_alta_guarda_en_redis_y_en_chroma(servicio):
+def test_alta_guarda_en_mongo_y_en_chroma(servicio):
     servicio.alta_libro(libro_ejemplo(1))
     libro = servicio.catalogo.obtener("libro01")
     assert libro["anio"] == 2011 and libro["disponible"] is True and "sinopsis" not in libro
     documento = servicio.indice.obtener("libro01")
     assert documento["sinopsis"].startswith("Un astronauta")
-    assert documento["metadatos"] == metadatos_de(libro)
+    assert documento["metadatos"] == {"id": "libro01"}
 
 
 def test_alta_rechaza_duplicados_de_id_e_isbn(servicio):
@@ -68,7 +63,8 @@ def test_actualizar_sincroniza_ambas_bases(servicio):
     servicio.actualizar_libro("libro01", libro_ejemplo(1, titulo="Nuevo título", calificacion=3.9))
     assert servicio.indice.modelo.llamadas == llamadas
     assert servicio.catalogo.obtener("libro01")["titulo"] == "Nuevo título"
-    assert _metadatos_chroma(servicio, "libro01")["calificacion"] == 3.9
+    assert servicio.catalogo.obtener("libro01")["calificacion"] == 3.9
+    assert servicio.indice.obtener("libro01")["metadatos"] == {"id": "libro01"}
     servicio.actualizar_libro("libro01", libro_ejemplo(1, sinopsis="Un dragón custodia un castillo"))
     assert servicio.indice.modelo.llamadas == llamadas + 1
     assert servicio.buscar_libros("dragon castillo", 1)[0]["id"] == "libro01"
@@ -100,21 +96,29 @@ def test_busqueda_semantica_devuelve_metadatos_y_similitud(servicio):
 
 
 def test_filtrar_catalogo(servicio):
-    servicio.alta_libro(libro_ejemplo(1, titulo="Dune", genero="ciencia ficcion"))
-    servicio.alta_libro(libro_ejemplo(2, titulo="Drácula", genero="terror", idioma="en"))
-    libros = servicio.catalogo_libros()
-    assert [l["id"] for l in servicio.filtrar_catalogo(libros, texto="dracula")] == ["libro02"]
-    assert [l["id"] for l in servicio.filtrar_catalogo(libros, genero="ciencia ficcion")] == ["libro01"]
-    assert [l["id"] for l in servicio.filtrar_catalogo(libros, idioma="en")] == ["libro02"]
+    servicio.alta_libro(libro_ejemplo(1, titulo="Dune", genero="ciencia ficcion", anio=1965))
+    servicio.alta_libro(libro_ejemplo(2, titulo="Drácula", genero="terror", idioma="en", anio=1897))
+
+    def ids(**filtros):
+        return [l["id"] for l in servicio.filtrar_catalogo(**filtros)]
+    assert ids(texto="dracula") == ["libro02"]
+    assert ids(genero="ciencia ficcion") == ["libro01"]
+    assert ids(idioma="en") == ["libro02"]
+    assert ids(anio="1965") == ["libro01"] and ids(anio=1897, genero="terror") == ["libro02"]
+    persona_id = servicio.personas.registrar(persona_ejemplo())
+    servicio.prestar(persona_id, ["libro01"])
+    assert ids(estado="Prestado") == ["libro01"] and ids(estado="Disponible") == ["libro02"]
+    with pytest.raises(ValueError, match="año"):
+        ids(anio="dosmil")
 
 
 class FalloSimulado(RuntimeError):
     pass
 
 
-def test_compensacion_si_redis_falla_en_el_alta(servicio, monkeypatch):
+def test_compensacion_si_mongo_falla_en_el_alta(servicio, monkeypatch):
     def falla(*_a, **_k):
-        raise FalloSimulado("Redis caído")
+        raise FalloSimulado("MongoDB caído")
     monkeypatch.setattr(servicio.catalogo, "guardar", falla)
     with pytest.raises(FalloSimulado):
         servicio.alta_libro(libro_ejemplo(1))
@@ -134,20 +138,20 @@ def test_compensacion_en_actualizacion_restaura_chroma(servicio, monkeypatch):
     servicio.alta_libro(libro_ejemplo(1, sinopsis="Texto original del libro"))
 
     def falla(*_a, **_k):
-        raise FalloSimulado("Redis caído")
+        raise FalloSimulado("MongoDB caído")
     monkeypatch.setattr(servicio.catalogo, "guardar", falla)
     with pytest.raises(FalloSimulado):
         servicio.actualizar_libro("libro01", libro_ejemplo(1, sinopsis="Texto nuevo", titulo="Otro"))
     documento = servicio.indice.obtener("libro01")
     assert documento["sinopsis"] == "Texto original del libro"
-    assert documento["metadatos"]["titulo"] == "Libro 1"
+    assert documento["metadatos"] == {"id": "libro01"}
 
 
 def test_compensacion_en_eliminacion_restaura_chroma(servicio, monkeypatch):
     servicio.alta_libro(libro_ejemplo(1))
 
     def falla(*_a, **_k):
-        raise FalloSimulado("Redis caído")
+        raise FalloSimulado("MongoDB caído")
     monkeypatch.setattr(servicio.catalogo, "eliminar", falla)
     with pytest.raises(FalloSimulado):
         servicio.eliminar_libro("libro01")
@@ -158,19 +162,17 @@ def test_compensacion_en_eliminacion_restaura_chroma(servicio, monkeypatch):
 def test_revision_y_reparacion_de_sincronizacion(servicio):
     servicio.alta_libro(libro_ejemplo(1))
     servicio.alta_libro(libro_ejemplo(2))
-    servicio.indice.actualizar_metadatos("libro01", {"titulo": "Desfasado"})
     servicio.indice.coleccion.delete(ids=["libro02"])
-    huerfano = libro_ejemplo(3)
-    servicio.indice.agregar([huerfano])
+    servicio.indice.agregar([libro_ejemplo(3), libro_ejemplo(4)])
+    servicio.db.sync_pendientes.insert_one({"_id": "libro03"})
     informe = servicio.revisar_sincronizacion()
-    assert informe.metadatos_distintos == ["libro01"]
+    assert not informe.consistente
     assert informe.faltan_en_chroma == ["libro02"]
-    assert informe.huerfanos_en_chroma == ["libro03"]
+    assert informe.huerfanos_en_chroma == ["libro03", "libro04"]
+    assert informe.pendientes == ["libro03"]
     reparacion = servicio.reparar_sincronizacion()
-    assert reparacion["corregidos"] == 1 and reparacion["sin_sinopsis"] == ["libro02"]
-    assert _metadatos_chroma(servicio, "libro01")["titulo"] == "Libro 1"
-    migrados = servicio.importar_huerfanos()
-    assert migrados.agregados == ["libro03"] and servicio.catalogo.existe("libro03")
+    assert reparacion == {"corregidos": 1, "sin_sinopsis": ["libro02"], "huerfanos": ["libro04"]}
+    assert servicio.indice.obtener("libro03") is None and servicio.indice.obtener("libro04") is not None
 
 
 def test_cambio_de_modelo_reindexa_y_conserva_coleccion_anterior(servicio):

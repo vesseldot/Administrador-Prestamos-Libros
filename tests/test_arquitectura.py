@@ -14,17 +14,17 @@ from servicios import ServicioBiblioteca
 RAIZ = Path(__file__).resolve().parent.parent
 ARCHIVOS_UI = sorted((RAIZ / "ui").rglob("*.py"))
 
-MODULOS_PROHIBIDOS = {"redis", "chromadb", "fakeredis", "sentence_transformers", "torch", "transformers",
-                      "huggingface_hub", "cryptography", "db_redis", "db_catalogo", "db_personas",
+MODULOS_PROHIBIDOS = {"pymongo", "bson", "gridfs", "chromadb", "sentence_transformers", "torch", "transformers",
+                      "huggingface_hub", "cryptography", "db_mongo", "db_catalogo", "db_personas",
                       "db_prestamos", "db_libros", "modelos", "gestor_modelos", "modelo_simulado",
                       "portadas", "PIL"}
 NOMBRES_PERMITIDOS = {
     "servicios": {"describir_error"},
     "seguridad": {"AVISO_PRIVACIDAD", "enmascarar_correo", "enmascarar_telefono"},
     "validaciones": {"ESTADOS_MEXICO", "GENEROS_PERSONA", "OCUPACIONES", "TIPOS_USUARIO", "TIPOS_PASTA",
-                     "normalizar_texto", "clave_natural"},
+                     "normalizar_texto", "clave_natural", "QUITAR_FOTOGRAFIA"},
 }
-ATRIBUTOS_INTERNOS = {"r", "llaves", "catalogo", "indice", "personas", "prestamos", "actividad", "portadas",
+ATRIBUTOS_INTERNOS = {"db", "catalogo", "indice", "personas", "prestamos", "actividad", "portadas",
                       "cliente_portadas"}
 API_PUBLICA = {n for n in dir(ServicioBiblioteca) if not n.startswith("_")} | {"acceso"}
 
@@ -67,7 +67,7 @@ def test_ui_solo_usa_la_api_publica_del_servicio(archivo):
     internos = [f"línea {n}: servicio.{a}" for n, a in _usos_de_servicio(_arbol(archivo)) if a in ATRIBUTOS_INTERNOS]
     desconocidos = [f"línea {n}: servicio.{a}" for n, a in _usos_de_servicio(_arbol(archivo))
                     if a not in API_PUBLICA and a not in ATRIBUTOS_INTERNOS]
-    assert not internos, "Acceso directo a capas internas (Redis/Chroma):\n" + "\n".join(internos)
+    assert not internos, "Acceso directo a capas internas (MongoDB/Chroma):\n" + "\n".join(internos)
     assert not desconocidos, "Métodos que no existen en ServicioBiblioteca:\n" + "\n".join(desconocidos)
 
 

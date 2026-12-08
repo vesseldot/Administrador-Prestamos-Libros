@@ -1,6 +1,6 @@
 """Administrador de Préstamos de Libros.
 
-Python + Tkinter + Redis (catálogo, personas y préstamos) + ChromaDB (búsqueda semántica).
+Python + Tkinter + MongoDB (catálogo, personas y préstamos) + ChromaDB (búsqueda semántica).
 Ejecutar:  python main.py
 """
 import importlib.util
@@ -9,7 +9,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-DEPENDENCIAS = ("chromadb", "redis", "sentence_transformers", "cryptography", "dotenv")
+DEPENDENCIAS = ("chromadb", "pymongo", "sentence_transformers", "cryptography", "dotenv")
 
 
 def _entornos_virtuales():
@@ -83,35 +83,34 @@ def main():
                                  + "\n• ".join(errores))
     for aviso in config.advertencias():
         registro.warning(aviso)
-    import redis
+    from pymongo.errors import ConnectionFailure, PyMongoError
 
-    from db_redis import ErrorBaseOcupada
+    from db_mongo import ErrorReplicaSet, direccion_segura
     from seguridad import ErrorLlave
-    from servicios import ServicioBiblioteca
+    from servicios import ServicioBiblioteca, describir_error
     try:
         servicio = ServicioBiblioteca.crear()
-    except redis.AuthenticationError:
-        return error_de_arranque("Redis rechazó la conexión",
-                                 "El usuario o la contraseña de Redis (REDIS_USUARIO / REDIS_PASSWORD) "
-                                 "no son correctos.")
-    except (redis.ConnectionError, redis.TimeoutError) as error:
-        registro.error("Redis no disponible: %s", type(error).__name__)
+    except ConnectionFailure as error:
+        registro.error("MongoDB no disponible: %s", type(error).__name__)
         return error_de_arranque(
-            "No se pudo conectar a Redis",
-            f"No se encontró Redis en {config.REDIS_HOST}:{config.REDIS_PORT}.\n\n"
-            "Inicia tu servidor de Redis antes de abrir el programa, por ejemplo:\n"
-            "   Linux/WSL:  sudo service redis-server start\n"
-            "   macOS:      brew services start redis\n"
-            "   Windows:    inicia el servicio de Redis o Memurai\n"
-            "   Docker:     docker compose up -d\n\n"
-            "Comprueba con  redis-cli -h HOST -p PUERTO ping  y ajusta REDIS_HOST / REDIS_PORT en .env.")
-    except ErrorBaseOcupada as error:
-        return error_de_arranque("Base de Redis ocupada", str(error))
+            "No se pudo conectar a MongoDB",
+            f"No se encontró MongoDB en {direccion_segura()}.\n\n"
+            "Inicia el servidor antes de abrir el programa. En la carpeta del proyecto:\n"
+            "   docker compose up -d\n\n"
+            "Sin Docker, inicia mongod con --replSet rs0 y ejecuta rs.initiate() una sola vez\n"
+            "(pasos completos en README.md). Revisa también MONGO_URI en .env.")
+    except ErrorReplicaSet as error:
+        registro.error("MongoDB sin replica set")
+        return error_de_arranque("MongoDB sin replica set", str(error))
     except ErrorLlave as error:
         return error_de_arranque("Llave de cifrado inválida", str(error))
+    except PyMongoError as error:
+        registro.error("Error de MongoDB al arrancar: %s", type(error).__name__)
+        descripcion = describir_error(error)
+        return error_de_arranque(descripcion["titulo"], descripcion["mensaje"])
 
     from ui.app import AplicacionBiblioteca
-    registro.info("Aplicación iniciada (Redis db %s, modelo %s)", config.REDIS_DB, servicio.indice.clave_modelo)
+    registro.info("Aplicación iniciada (base %s, modelo %s)", config.MONGO_DB, servicio.indice.clave_modelo)
     AplicacionBiblioteca(servicio).mainloop()
     registro.info("Aplicación cerrada")
 

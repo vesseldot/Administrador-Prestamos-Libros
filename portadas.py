@@ -1,9 +1,9 @@
-"""Portadas de los libros: almacenamiento local y búsqueda en Open Library.
+"""Portadas de los libros: almacenamiento en MongoDB y búsqueda en Open Library.
 
-Las imágenes se guardan como archivos en `config.DIR_PORTADAS` (`{id}.jpg` y `{id}.json` con el
-origen), fuera de Redis y de ChromaDB y excluidas de git: las portadas tienen derechos de sus
-editoriales, así que cada instalación las obtiene por su cuenta. Toda imagen se valida y se
-normaliza con Pillow a JPEG de 600×900 como máximo antes de guardarla.
+Cada portada es un documento de la colección `portadas` (`_id` = id del libro) con la imagen en
+binario y su origen. No se incluyen en el repositorio: tienen derechos de sus editoriales, así que
+cada instalación las obtiene por su cuenta. Toda imagen se valida y se normaliza con Pillow a JPEG
+de 600×900 como máximo antes de guardarla (muy por debajo del límite de 16 MB por documento).
 
 Open Library (https://openlibrary.org/developers/api) es un catálogo abierto que no requiere
 clave. Se consulta primero por ISBN, comprobando que el título de la edición coincida, y después
@@ -12,16 +12,15 @@ por título y autor. Entre peticiones se hace una pausa para respetar los límit
 import io
 import json
 import logging
-import os
 import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime
-from pathlib import Path
 
-import config
+from bson.binary import Binary
+
 from validaciones import RE_ID_LIBRO, normalizar_isbn, normalizar_texto
 
 log = logging.getLogger("biblioteca")
@@ -76,76 +75,82 @@ def normalizar_imagen(datos: bytes) -> bytes:
         raise ValueError("El archivo no es una imagen válida o está dañado.") from error
 
 
-class AlmacenPortadas:
-    """Carpeta de portadas: `{id}.jpg` (imagen normalizada) y `{id}.json` (origen y fecha)."""
+def foto_normalizada(datos: bytes, tamano: tuple[int, int] = (400, 500)) -> bytes:
+    """Fotografía de una persona: mismas validaciones que una portada, con tamaño menor."""
+    from PIL import Image
+    with Image.open(io.BytesIO(normalizar_imagen(datos))) as imagen:
+        imagen.thumbnail(tamano, Image.Resampling.LANCZOS)
+        salida = io.BytesIO()
+        imagen.save(salida, "JPEG", quality=CALIDAD_JPEG, optimize=True)
+        return salida.getvalue()
 
-    def __init__(self, directorio: str | Path | None = None):
-        self.directorio = Path(directorio or config.DIR_PORTADAS)
+
+def png_ajustado(datos: bytes, ancho: int, alto: int) -> bytes:
+    """PNG que cabe en ancho×alto sin deformarse, listo para tk.PhotoImage."""
+    from PIL import Image
+    with Image.open(io.BytesIO(datos)) as original:
+        original.thumbnail((max(int(ancho), 1), max(int(alto), 1)), Image.Resampling.LANCZOS)
+        salida = io.BytesIO()
+        original.save(salida, "PNG")
+        return salida.getvalue()
+
+
+class AlmacenPortadas:
+    """Colección `portadas` de MongoDB, con una caché de miniaturas en memoria."""
+
+    def __init__(self, db):
+        self.coleccion = db.portadas
         self._cache: dict[tuple, bytes] = {}
         self._candado = threading.Lock()
 
-    def _rutas(self, libro_id: str) -> tuple[Path, Path]:
+    @staticmethod
+    def _id(libro_id: str) -> str:
         if not RE_ID_LIBRO.match(str(libro_id)):
             raise ValueError(f"Identificador de libro no válido: {libro_id!r}")
-        return self.directorio / f"{libro_id}.jpg", self.directorio / f"{libro_id}.json"
+        return str(libro_id)
 
     def existe(self, libro_id: str) -> bool:
-        return self._rutas(libro_id)[0].exists()
+        return self.coleccion.count_documents({"_id": self._id(libro_id)}, limit=1) > 0
 
     def ids(self) -> set[str]:
-        if not self.directorio.exists():
-            return set()
-        return {ruta.stem for ruta in self.directorio.glob("*.jpg") if RE_ID_LIBRO.match(ruta.stem)}
+        return {d["_id"] for d in self.coleccion.find({}, {"_id": 1})}
 
     def info(self, libro_id: str) -> dict | None:
-        imagen, metadatos = self._rutas(libro_id)
-        if not imagen.exists():
+        documento = self.coleccion.find_one({"_id": self._id(libro_id)}, {"imagen": 0})
+        if not documento:
             return None
-        try:
-            datos = json.loads(metadatos.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            datos = {}
-        return {"origen": datos.get("origen", "desconocido"), "fuente": datos.get("fuente", ""),
-                "fecha": datos.get("fecha", "")}
+        return {"origen": documento.get("origen", "desconocido"), "fuente": documento.get("fuente", ""),
+                "fecha": documento.get("fecha", "")}
 
     def guardar(self, libro_id: str, datos: bytes, origen: str, fuente: str = "") -> dict:
-        imagen, metadatos = self._rutas(libro_id)
+        libro_id = self._id(libro_id)
         normalizada = normalizar_imagen(datos)
-        self.directorio.mkdir(parents=True, exist_ok=True)
         info = {"origen": origen, "fuente": fuente, "fecha": datetime.now().isoformat(timespec="seconds")}
-        for ruta, contenido in ((imagen, normalizada),
-                                (metadatos, json.dumps(info, ensure_ascii=False).encode("utf-8"))):
-            temporal = ruta.with_name(ruta.name + ".tmp")
-            temporal.write_bytes(contenido)
-            os.replace(temporal, ruta)
+        self.coleccion.replace_one(
+            {"_id": libro_id},
+            {"_id": libro_id, "imagen": Binary(normalizada), "version": time.time_ns(), **info},
+            upsert=True)
         self._olvidar(libro_id)
         return info
 
     def quitar(self, libro_id: str) -> bool:
-        imagen, metadatos = self._rutas(libro_id)
-        existia = imagen.exists()
-        imagen.unlink(missing_ok=True)
-        metadatos.unlink(missing_ok=True)
+        existia = self.coleccion.delete_one({"_id": self._id(libro_id)}).deleted_count > 0
         self._olvidar(libro_id)
         return existia
 
     def miniatura_png(self, libro_id: str, ancho: int, alto: int) -> bytes | None:
-        """PNG ajustado a ancho×alto (sin deformar), listo para tk.PhotoImage. None si no hay portada."""
-        from PIL import Image
-        imagen = self._rutas(libro_id)[0]
-        try:
-            marca = imagen.stat().st_mtime_ns
-        except FileNotFoundError:
+        """PNG ajustado a ancho×alto (sin deformar). None si el libro no tiene portada."""
+        documento = self.coleccion.find_one({"_id": self._id(libro_id)}, {"version": 1})
+        if not documento:
             return None
-        clave = (libro_id, int(ancho), int(alto), marca)
+        clave = (libro_id, int(ancho), int(alto), documento.get("version"))
         with self._candado:
             if clave in self._cache:
                 return self._cache[clave]
-        with Image.open(imagen) as original:
-            original.thumbnail((max(int(ancho), 1), max(int(alto), 1)), Image.Resampling.LANCZOS)
-            salida = io.BytesIO()
-            original.save(salida, "PNG")
-        png = salida.getvalue()
+        completo = self.coleccion.find_one({"_id": libro_id}, {"imagen": 1})
+        if not completo:
+            return None
+        png = png_ajustado(bytes(completo["imagen"]), ancho, alto)
         with self._candado:
             if len(self._cache) >= MAX_MINIATURAS_EN_CACHE:
                 self._cache.pop(next(iter(self._cache)))

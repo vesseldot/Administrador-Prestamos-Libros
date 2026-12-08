@@ -23,5 +23,9 @@ jobs:
           python -m pip install --upgrade pip
           pip install torch --index-url https://download.pytorch.org/whl/cpu
           pip install -r requirements.txt
-      - name: Ejecutar pruebas (sin Redis, sin modelo y sin interfaz gráfica)
+      - name: Iniciar MongoDB como replica set
+        run: |
+          docker compose up -d --wait
+          docker compose exec -T mongo mongosh --quiet --eval 'while (!db.hello().isWritablePrimary) sleep(500)'
+      - name: Ejecutar pruebas (con MongoDB, sin modelo y sin interfaz gráfica)
         run: python -m pytest tests -q

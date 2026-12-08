@@ -6,6 +6,9 @@ import re
 import unicodedata
 from datetime import date, datetime
 
+# Valor del campo "fotografia" que pide borrar la fotografía guardada.
+QUITAR_FOTOGRAFIA = "-"
+
 ESTADOS_MEXICO = [
     "Aguascalientes", "Baja California", "Baja California Sur", "Campeche", "Chiapas",
     "Chihuahua", "Ciudad de México", "Coahuila", "Colima", "Durango", "Estado de México",

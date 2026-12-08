@@ -1,16 +1,19 @@
-"""Coordinación entre Redis (fuente de verdad) y ChromaDB (índice semántico).
+"""Coordinación entre MongoDB (fichas, personas y préstamos) y ChromaDB (búsqueda semántica).
 
-No existe una transacción distribuida entre ambas bases, así que cada operación
-sigue el patrón: validar → escribir en Chroma → confirmar en Redis, y ante un
-fallo compensa el paso anterior con una copia previa. Si la compensación también
-falla, el libro queda en `sync:pendientes` para repararse desde Configuración.
+Reparto de los datos de un libro: la sinopsis, convertida en vector, vive en Chroma
+junto con el id; todo lo demás vive en MongoDB. No existe una transacción que abarque
+las dos bases, así que cada operación sigue el patrón: validar → escribir en Chroma →
+confirmar en MongoDB, y ante un fallo compensa el paso anterior con una copia previa.
+Si la compensación también falla, el libro queda en la colección `sync_pendientes`
+para revisarse desde Configuración.
 
 `ServicioBiblioteca` es el ÚNICO punto de entrada que usa la interfaz gráfica.
 Los métodos de la sección «API para la interfaz» son el contrato con el frontend
-(ver INTEGRACION.md); los atributos internos (`r`, `catalogo`, `indice`,
-`personas`, `prestamos`, `actividad`, `llaves`, `portadas`, `cliente_portadas`) no deben
+(ver INTEGRACION.md); los atributos internos (`db`, `catalogo`, `indice`,
+`personas`, `prestamos`, `actividad`, `portadas`, `cliente_portadas`) no deben
 usarse desde `ui/`.
 """
+import base64
 import csv
 import json
 import logging
@@ -18,19 +21,21 @@ import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 
-import redis
+from pymongo.errors import ConnectionFailure, OperationFailure, PyMongoError
 
 import config
-from db_catalogo import CatalogoRedis
-from db_libros import GestorLibros, metadatos_de
+from db_catalogo import CatalogoMongo
+from db_libros import GestorLibros
+from db_mongo import (INDICES, ErrorReplicaSet, RegistroActividad, conectar_mongo, direccion_segura,
+                      marca_tiempo, preparar_base, verificar_replica_set)
 from db_personas import GestorPersonas
 from db_prestamos import GestorPrestamos
-from db_redis import Llaves, RegistroActividad, conectar_redis, preparar_base
 from modelos import MODELOS, ModeloEmbeddings, ModeloNoDisponible
-from portadas import ORIGEN_OPEN_LIBRARY, ORIGEN_OPERADOR, AlmacenPortadas, ClienteOpenLibrary, ErrorPortada
-from portadas import TAMANO_MAXIMO_BYTES as TAMANO_MAXIMO_PORTADA
-from seguridad import Cifrador, ControlAcceso, ErrorCifrado, ErrorLlave, cargar_llave_legada
-from validaciones import CAMPOS_METADATOS_LIBRO, normalizar_isbn, normalizar_texto, validar_libro
+from portadas import (ORIGEN_OPEN_LIBRARY, ORIGEN_OPERADOR, AlmacenPortadas, ClienteOpenLibrary,
+                      ErrorPortada, foto_normalizada, png_ajustado)
+from portadas import TAMANO_MAXIMO_BYTES as TAMANO_MAXIMO_IMAGEN
+from seguridad import Cifrador, ControlAcceso, ErrorCifrado, ErrorLlave
+from validaciones import QUITAR_FOTOGRAFIA, normalizar_isbn, normalizar_texto, validar_libro
 
 log = logging.getLogger("biblioteca")
 
@@ -58,13 +63,11 @@ MAX_FALLOS_DE_RED_SEGUIDOS = 3
 class InformeSincronizacion:
     faltan_en_chroma: list[str] = field(default_factory=list)
     huerfanos_en_chroma: list[str] = field(default_factory=list)
-    metadatos_distintos: list[str] = field(default_factory=list)
     pendientes: list[str] = field(default_factory=list)
 
     @property
     def consistente(self) -> bool:
-        return not (self.faltan_en_chroma or self.huerfanos_en_chroma
-                    or self.metadatos_distintos or self.pendientes)
+        return not (self.faltan_en_chroma or self.huerfanos_en_chroma or self.pendientes)
 
 
 def leer_archivo_libros(ruta: str | Path) -> list[dict]:
@@ -85,51 +88,58 @@ def leer_archivo_libros(ruta: str | Path) -> list[dict]:
         return list(csv.DictReader(archivo, delimiter=delimitador))
 
 
-def _iguales(a, b) -> bool:
-    if isinstance(a, float) or isinstance(b, float):
-        try:
-            return abs(float(a) - float(b)) < 1e-6
-        except (TypeError, ValueError):
-            return False
-    return a == b
+def _leer_imagen(ruta: str | Path) -> bytes:
+    ruta = Path(ruta)
+    try:
+        if ruta.stat().st_size > TAMANO_MAXIMO_IMAGEN:
+            raise ValueError("La imagen supera el tamaño máximo de 15 MB.")
+        return ruta.read_bytes()
+    except OSError as error:
+        raise ValueError("No se pudo leer el archivo de imagen.") from error
 
 
 class ServicioBiblioteca:
-    def __init__(self, r: redis.Redis, llaves: Llaves, catalogo: CatalogoRedis,
-                 indice: GestorLibros, personas: GestorPersonas, prestamos: GestorPrestamos,
-                 actividad: RegistroActividad, acceso: ControlAcceso | None = None,
-                 portadas: AlmacenPortadas | None = None, cliente_portadas: ClienteOpenLibrary | None = None):
-        self.r = r
-        self.llaves = llaves
+    def __init__(self, db, catalogo: CatalogoMongo, indice: GestorLibros, personas: GestorPersonas,
+                 prestamos: GestorPrestamos, actividad: RegistroActividad,
+                 acceso: ControlAcceso | None = None, portadas: AlmacenPortadas | None = None,
+                 cliente_portadas: ClienteOpenLibrary | None = None):
+        self.db = db
         self.catalogo = catalogo
         self.indice = indice
         self.personas = personas
         self.prestamos = prestamos
         self.actividad = actividad
         self.acceso = acceso or ControlAcceso()
-        self.portadas = portadas or AlmacenPortadas()
+        self.portadas = portadas or AlmacenPortadas(db)
         self.cliente_portadas = cliente_portadas or ClienteOpenLibrary()
         self._detener_portadas = threading.Event()
 
     @classmethod
-    def crear(cls, r: redis.Redis | None = None, indice: GestorLibros | None = None,
-              cifrador: Cifrador | None = None, llaves: Llaves | None = None,
+    def crear(cls, db=None, indice: GestorLibros | None = None, cifrador: Cifrador | None = None,
               acceso: ControlAcceso | None = None, portadas: AlmacenPortadas | None = None,
               cliente_portadas: ClienteOpenLibrary | None = None):
-        r = r or conectar_redis()
-        llaves = llaves or Llaves()
-        preparar_base(r, llaves)
-        actividad = RegistroActividad(r, llaves)
-        cifrador = cifrador or Cifrador(llave_legada=cargar_llave_legada())
-        return cls(r, llaves, CatalogoRedis(r, llaves), indice or GestorLibros(),
-                   GestorPersonas(r, cifrador, llaves, actividad),
-                   GestorPrestamos(r, llaves, actividad), actividad, acceso, portadas, cliente_portadas)
+        if db is None:
+            db = conectar_mongo()[config.MONGO_DB]
+        verificar_replica_set(db.client)
+        preparar_base(db)
+        actividad = RegistroActividad(db)
+        cifrador = cifrador or Cifrador()
+        return cls(db, CatalogoMongo(db), indice or GestorLibros(),
+                   GestorPersonas(db, cifrador, actividad), GestorPrestamos(db, actividad),
+                   actividad, acceso, portadas, cliente_portadas)
 
     def _marcar_pendiente(self, libro_id: str):
         try:
-            self.r.sadd(self.llaves.sync_pendientes, libro_id)
-        except redis.RedisError:
+            self.db.sync_pendientes.update_one({"_id": libro_id}, {"$set": {"fecha": marca_tiempo()}},
+                                               upsert=True)
+        except PyMongoError:
             log.error("No se pudo registrar la sincronización pendiente de %s", libro_id)
+
+    def _resolver_pendiente(self, libro_id: str):
+        self.db.sync_pendientes.delete_one({"_id": libro_id})
+
+    def _pendientes(self) -> list[str]:
+        return sorted(d["_id"] for d in self.db.sync_pendientes.find({}, {"_id": 1}))
 
     @staticmethod
     def _validar(datos: dict) -> dict:
@@ -219,21 +229,25 @@ class ServicioBiblioteca:
             raise ValueError(f"El ISBN {libro['isbn']} ya pertenece al libro '{dueno}'.")
 
         copia = self.indice.obtener(libro_id, con_embedding=True)
+        # El vector solo se recalcula si cambió la sinopsis.
+        cambia_indice = copia is None or copia["sinopsis"] != libro["sinopsis"]
         if copia is None:
             self.indice.agregar([libro])
-        else:
-            self.indice.actualizar(libro, recalcular_embedding=copia["sinopsis"] != libro["sinopsis"])
+        elif cambia_indice:
+            self.indice.actualizar(libro)
         try:
             self.catalogo.guardar(libro, nuevo=False)
         except Exception:
-            try:
-                if copia:
-                    self.indice.restaurar(copia)
-                else:
-                    self.indice.eliminar([libro_id])
-            except Exception:
-                self._marcar_pendiente(libro_id)
+            if cambia_indice:
+                try:
+                    if copia:
+                        self.indice.restaurar(copia)
+                    else:
+                        self.indice.eliminar([libro_id])
+                except Exception:
+                    self._marcar_pendiente(libro_id)
             raise
+        self._resolver_pendiente(libro_id)
         self.actividad.registrar("libro_actualizado", f"Actualización de «{libro['titulo']}»",
                                  libro=libro_id)
 
@@ -256,10 +270,10 @@ class ServicioBiblioteca:
             except Exception:
                 self._marcar_pendiente(libro_id)
             raise
-        self.r.srem(self.llaves.sync_pendientes, libro_id)
+        self._resolver_pendiente(libro_id)
         try:
             self.portadas.quitar(libro_id)
-        except OSError:
+        except PyMongoError:
             log.warning("No se pudo borrar la portada del libro eliminado %s", libro_id)
         self.actividad.registrar("libro_eliminado", f"Eliminación de «{libro['titulo']}»",
                                  libro=libro_id)
@@ -313,58 +327,62 @@ class ServicioBiblioteca:
                 break
         return resultado
 
-    def filtrar_catalogo(self, libros: list[dict], texto: str = "", genero: str = "",
+    def filtrar_catalogo(self, texto: str = "", genero: str = "", anio: str | int = "",
                          idioma: str = "", estado: str = "") -> list[dict]:
-        consulta = normalizar_texto(texto)
-        filtrados = []
-        for libro in libros:
-            if genero and libro.get("genero") != genero:
-                continue
-            if idioma and libro.get("idioma") != idioma:
-                continue
-            if estado and libro.get("estado") != estado:
-                continue
-            if consulta:
+        """Catálogo filtrado. Género, año, idioma y disponibilidad se consultan con `find`.
+
+        El texto libre se compara después, ignorando acentos y mayúsculas.
+        """
+        filtro: dict = {}
+        if genero:
+            filtro["genero"] = genero
+        if anio not in ("", None):
+            try:
+                filtro["anio"] = int(anio)
+            except (TypeError, ValueError) as error:
+                raise ValueError("El año del filtro debe ser un número.") from error
+        if idioma:
+            filtro["idioma"] = idioma
+        prestados = self._prestados()
+        if estado == "Prestado":
+            filtro["_id"] = {"$in": list(prestados)}
+        elif estado in ("Disponible", "No disponible"):
+            filtro["disponible"] = estado == "Disponible"
+            filtro["_id"] = {"$nin": list(prestados)}
+        palabras = normalizar_texto(texto).split()
+        resultado = []
+        for libro in self.catalogo.buscar(filtro):
+            if palabras:
                 campos = normalizar_texto(" ".join(str(libro.get(c, "")) for c in
                                                    ("id", "titulo", "autor", "isbn", "editorial", "tema")))
-                if not all(p in campos for p in consulta.split()):
+                if not all(p in campos for p in palabras):
                     continue
-            filtrados.append(libro)
-        return filtrados
-
-    def _sincronizar_disponibilidad(self, libro_ids: list[str], disponible: bool):
-        for libro_id in libro_ids:
-            try:
-                self.indice.actualizar_metadatos(libro_id, {"disponible": disponible})
-            except Exception:
-                log.warning("Disponibilidad de %s pendiente de sincronizar en Chroma", libro_id)
-                self._marcar_pendiente(libro_id)
+            libro["estado"] = self._estado_libro(libro, prestados)
+            libro["prestado_a"] = prestados.get(libro["id"], "")
+            resultado.append(libro)
+        return resultado
 
     def prestar(self, persona_id: str, libro_ids: list[str]) -> list[dict]:
-        prestamos = self.prestamos.prestar(persona_id, libro_ids)
-        self._sincronizar_disponibilidad([p["libro_id"] for p in prestamos], False)
-        return prestamos
+        return self.prestamos.prestar(persona_id, libro_ids)
 
     def devolver(self, persona_id: str, prestamo_ids: list[str] | None = None) -> list[dict]:
-        devueltos = self.prestamos.devolver(persona_id, prestamo_ids)
-        ids = [d["libro_id"] for d in devueltos if self.catalogo.existe(d["libro_id"])]
-        self._sincronizar_disponibilidad(ids, True)
-        return devueltos
+        return self.prestamos.devolver(persona_id, prestamo_ids)
 
     def personas_con_prestamos(self) -> list[dict]:
-        prestamos_por_persona: dict[str, list[dict]] = {}
-        for prestamo in self.prestamos.activos():
-            prestamos_por_persona.setdefault(prestamo["persona_id"], []).append(prestamo)
-        personas = self.personas.listar(ids=sorted(prestamos_por_persona))
+        """Personas con préstamos activos (`$lookup` entre personas y préstamos)."""
+        personas = self.personas.con_prestamos()
         for persona in personas:
-            persona["prestamos"] = prestamos_por_persona.get(persona["id"], [])
+            persona["prestamos"] = [self.prestamos._enriquecer(p) for p in persona["prestamos"]]
         return personas
 
     def eliminar_persona(self, persona_id: str):
         self.personas.eliminar(persona_id)
 
     def exportar_persona(self, persona_id: str) -> dict:
-        return self.personas.exportar_datos(persona_id, self.prestamos.historial_de(persona_id))
+        datos = self.personas.exportar_datos(persona_id, self.prestamos.historial_de(persona_id))
+        foto = self.personas.foto(persona_id)
+        datos["fotografia_jpeg_base64"] = base64.b64encode(foto).decode("ascii") if foto else ""
+        return datos
 
     def estadisticas(self) -> dict:
         total = self.catalogo.contar()
@@ -380,80 +398,46 @@ class ServicioBiblioteca:
             "prestamos_vencidos": sum(1 for p in activos if p["vencido"]),
             "prestamos_historicos": self.prestamos.contar_total(),
             "personas_con_prestamo": len(self.prestamos.personas_con_prestamo()),
-            "sync_pendientes": self.r.scard(self.llaves.sync_pendientes),
+            "sync_pendientes": self.db.sync_pendientes.count_documents({}),
             "documentos_indice": self.indice.contar(),
         }
 
     def revisar_sincronizacion(self) -> InformeSincronizacion:
-        ids_redis = set(self.catalogo.ids())
-        documentos = {d["id"]: d for d in self.indice.todos()}
-        informe = InformeSincronizacion(
-            faltan_en_chroma=sorted(ids_redis - set(documentos)),
-            huerfanos_en_chroma=sorted(set(documentos) - ids_redis),
-            pendientes=sorted(self.r.smembers(self.llaves.sync_pendientes)))
-        libros = self.catalogo.obtener_varios(sorted(ids_redis & set(documentos)))
-        for libro_id, libro in libros.items():
-            metadatos = documentos[libro_id]["metadatos"]
-            if any(not _iguales(libro.get(c), metadatos.get(c)) for c in CAMPOS_METADATOS_LIBRO):
-                informe.metadatos_distintos.append(libro_id)
-        informe.metadatos_distintos.sort()
-        return informe
+        """Compara los ids de MongoDB con los de Chroma."""
+        en_mongo = set(self.catalogo.ids())
+        en_chroma = self.indice.ids()
+        return InformeSincronizacion(faltan_en_chroma=sorted(en_mongo - en_chroma),
+                                     huerfanos_en_chroma=sorted(en_chroma - en_mongo),
+                                     pendientes=self._pendientes())
 
-    def reparar_sincronizacion(self, progreso=None) -> dict:
-        """Copia a Chroma los metadatos de Redis y elimina pendientes resueltos.
+    def reparar_sincronizacion(self) -> dict:
+        """Resuelve las operaciones que quedaron a medias (colección `sync_pendientes`).
 
-        Los libros de Redis sin documento en Chroma no pueden reindexarse porque la
-        sinopsis solo vive en Chroma; se informan para darlos de alta de nuevo.
-        Los documentos huérfanos de Chroma no se borran: se importan con
-        `importar_huerfanos` o se dejan para revisión.
+        Un libro de MongoDB sin documento en Chroma no puede reindexarse solo, porque la
+        sinopsis únicamente vive en Chroma: se informa para editarlo y capturarla de nuevo.
+        Los huérfanos que no estén marcados como pendientes no se borran, para no perder
+        sinopsis si la aplicación apunta por error a otra base de MongoDB.
         """
         informe = self.revisar_sincronizacion()
         corregidos = 0
-        por_revisar = sorted(set(informe.metadatos_distintos) | (set(informe.pendientes)
-                                                               - set(informe.faltan_en_chroma)
-                                                               - set(informe.huerfanos_en_chroma)))
-        libros = self.catalogo.obtener_varios(por_revisar)
-        for libro_id in por_revisar:
-            libro = libros.get(libro_id)
-            if libro is None:
-                if libro_id not in self.indice.ids():
-                    self.r.srem(self.llaves.sync_pendientes, libro_id)
+        for libro_id in informe.pendientes:
+            if libro_id in informe.faltan_en_chroma:
                 continue
-            self.indice.actualizar_metadatos(libro_id, metadatos_de(libro))
-            self.r.srem(self.llaves.sync_pendientes, libro_id)
+            if libro_id in informe.huerfanos_en_chroma:
+                self.indice.eliminar([libro_id])
+            self._resolver_pendiente(libro_id)
             corregidos += 1
         return {"corregidos": corregidos, "sin_sinopsis": informe.faltan_en_chroma,
-                "huerfanos": informe.huerfanos_en_chroma}
-
-    def importar_huerfanos(self) -> ResultadoLote:
-        """Da de alta en Redis los documentos que solo existen en Chroma (migración)."""
-        huerfanos = set(self.revisar_sincronizacion().huerfanos_en_chroma)
-        resultado = ResultadoLote(total=len(huerfanos))
-        for documento in self.indice.todos():
-            if documento["id"] not in huerfanos:
-                continue
-            datos = {"id": documento["id"], "sinopsis": documento["sinopsis"], **documento["metadatos"]}
-            limpio, errores = validar_libro(datos)
-            if not errores and self.catalogo.dueno_isbn(limpio["isbn"]):
-                errores.append("ISBN ya registrado en otro libro")
-            if errores:
-                resultado.rechazados.append({"fila": 0, "id": documento["id"], "motivos": errores})
-                continue
-            self.catalogo.guardar(limpio, nuevo=True)
-            resultado.agregados.append(limpio["id"])
-        if resultado.agregados:
-            self.actividad.registrar("migracion", f"Importados {len(resultado.agregados)} libro(s) desde Chroma",
-                                     cantidad=len(resultado.agregados))
-        return resultado
+                "huerfanos": sorted(set(informe.huerfanos_en_chroma) - set(informe.pendientes))}
 
     def cambiar_modelo(self, clave: str, progreso=None) -> int:
         libros = self.catalogo.listar()
-        documentos = self.indice.obtener_varios([l["id"] for l in libros])
-        sin_sinopsis = [l["id"] for l in libros if l["id"] not in documentos]
+        sinopsis = self.indice.sinopsis_de([l["id"] for l in libros])
+        sin_sinopsis = [l["id"] for l in libros if l["id"] not in sinopsis]
         if sin_sinopsis:
             raise ValueError("No se puede reindexar: faltan sinopsis en el índice para "
                              f"{len(sin_sinopsis)} libro(s). Revisa la sincronización.")
-        fuente = [{**libro, "sinopsis": documentos[libro["id"]]["sinopsis"]} for libro in libros]
+        fuente = [{**libro, "sinopsis": sinopsis[libro["id"]]} for libro in libros]
         cantidad = self.indice.cambiar_modelo(clave, fuente, progreso)
         self.actividad.registrar("modelo_cambiado", f"Modelo de embeddings: {clave}",
                                  modelo=clave, libros=cantidad, **(self.resumen_ultimo_cambio or {}))
@@ -468,29 +452,28 @@ class ServicioBiblioteca:
 
     def descripcion_conexion(self) -> str:
         if self.en_memoria:
-            return f"Demostración · datos en memoria · prefijo {self.llaves.prefijo}"
-        return f"Redis {config.REDIS_HOST}:{config.REDIS_PORT} · db {config.REDIS_DB} · prefijo {self.llaves.prefijo}"
+            return f"Demostración · base temporal {self.db.name} (se borra al cerrar)"
+        return f"MongoDB {direccion_segura()} · base {self.db.name}"
 
-    def redis_disponible(self) -> bool:
+    def mongo_disponible(self) -> bool:
         try:
-            return bool(self.r.ping())
-        except redis.RedisError:
+            return bool(self.db.client.admin.command("ping").get("ok"))
+        except PyMongoError:
             return False
 
     def info_sistema(self) -> dict:
         import gestor_modelos
-        propias = sum(1 for _ in self.r.scan_iter(match=self.llaves.patron, count=1000))
+        estado = self.db.client.admin.command("hello")
         try:
-            version = self.r.info("server").get("redis_version", "desconocida")
-        except redis.ResponseError:
+            version = self.db.client.server_info().get("version", "desconocida")
+        except OperationFailure:
             version = "desconocida"
-        memoria = self.en_memoria
-        return {"redis_host": "fakeredis (en memoria)" if memoria else config.REDIS_HOST,
-                "redis_port": "—" if memoria else config.REDIS_PORT, "redis_db": "—" if memoria else config.REDIS_DB,
-                "redis_version": version,
-                "prefijo": self.llaves.prefijo, "llaves_propias": propias,
-                "esquema": self.r.get(self.llaves.esquema) or "?",
-                "chroma_path": "en memoria (se borra al cerrar)" if memoria else config.CHROMA_PATH,
+        nombres = ("libros", "personas", "prestamos", "portadas")
+        return {"mongo_servidor": direccion_segura(), "mongo_db": self.db.name, "mongo_version": version,
+                "mongo_replica_set": estado.get("setName", "—"),
+                "colecciones": {n: self.db[n].count_documents({}) for n in nombres},
+                "indices": sum(len(lista) for lista in INDICES.values()),
+                "chroma_path": "en memoria (se borra al cerrar)" if self.en_memoria else config.CHROMA_PATH,
                 "coleccion": self.indice.coleccion.name,
                 "documentos": self.indice.contar(), **self.info_modelo(),
                 "dir_modelos": str(gestor_modelos.directorio_modelos()),
@@ -498,14 +481,12 @@ class ServicioBiblioteca:
 
     def estado_seguridad(self) -> dict:
         import os
-
-        from seguridad import cargar_llave_legada
         if os.environ.get("BIBLIOTECA_AES_KEY"):
             origen = "variable de entorno BIBLIOTECA_AES_KEY"
         else:
             origen = f"archivo {config.ARCHIVO_LLAVE_AES.name} en {config.DIR_SECRETOS.name}/ (excluido de git)"
-        return {"origen_llave": origen, "cifrado_heredado": self.contar_cifrado_heredado(),
-                "llave_legada": cargar_llave_legada() is not None}
+        return {"origen_llave": origen,
+                "fotografias": self.db.personas.count_documents({"fotografia": {"$exists": True}})}
 
     @property
     def clave_modelo(self) -> str:
@@ -566,7 +547,8 @@ class ServicioBiblioteca:
         clave = clave or self.indice.clave_modelo
         modelo, temporal = self._modelo_para(clave)
         try:
-            resultados = [(d["id"], d["metadatos"].get("titulo", ""), modelo.contar_tokens(d["sinopsis"]))
+            titulos = {libro["id"]: libro["titulo"] for libro in self.catalogo.listar()}
+            resultados = [(d["id"], titulos.get(d["id"], ""), modelo.contar_tokens(d["sinopsis"]))
                           for d in self.indice.todos()]
         finally:
             if temporal:
@@ -591,13 +573,7 @@ class ServicioBiblioteca:
     def asignar_portada(self, libro_id: str, ruta: str | Path) -> dict:
         """Usa una imagen del equipo como portada. Lanza ValueError si el archivo no es válido."""
         self._libro_existente(libro_id)
-        ruta = Path(ruta)
-        try:
-            if ruta.stat().st_size > TAMANO_MAXIMO_PORTADA:
-                raise ValueError("La imagen supera el tamaño máximo de 15 MB.")
-            datos = ruta.read_bytes()
-        except OSError as error:
-            raise ValueError("No se pudo leer el archivo de imagen.") from error
+        datos = _leer_imagen(ruta)
         info = self.portadas.guardar(libro_id, datos, ORIGEN_OPERADOR)
         self.actividad.registrar("portada", f"Portada asignada al libro {libro_id}", libro=libro_id)
         return info
@@ -633,7 +609,7 @@ class ServicioBiblioteca:
         ids = set(self.catalogo.ids())
         return {"total": len(ids), "con_portada": len(ids & self.portadas.ids()),
                 "descarga_permitida": config.DESCARGAR_PORTADAS,
-                "carpeta": "temporal (se borra al cerrar)" if self.en_memoria else str(self.portadas.directorio)}
+                "almacen": "colección «portadas» de MongoDB"}
 
     def descargar_portadas(self, progreso=None) -> ResultadoPortadas:
         """Busca en Open Library las portadas que faltan. `progreso(hechos, total, titulo)`.
@@ -672,11 +648,32 @@ class ServicioBiblioteca:
     def detener_descarga_portadas(self):
         self._detener_portadas.set()
 
+    @staticmethod
+    def _fotografia_de(datos: dict) -> tuple[bytes | None, bool]:
+        """Interpreta datos["fotografia"]: "" conserva, una ruta reemplaza, QUITAR_FOTOGRAFIA borra."""
+        valor = str(datos.get("fotografia") or "").strip()
+        if not valor:
+            return None, False
+        if valor == QUITAR_FOTOGRAFIA:
+            return None, True
+        return foto_normalizada(_leer_imagen(valor)), False
+
     def registrar_persona(self, datos: dict) -> str:
-        return self.personas.registrar(datos)
+        foto, _ = self._fotografia_de(datos)
+        return self.personas.registrar(datos, foto)
 
     def actualizar_persona(self, persona_id: str, datos: dict):
-        self.personas.actualizar(persona_id, datos)
+        foto, quitar = self._fotografia_de(datos)
+        self.personas.actualizar(persona_id, datos, foto, quitar)
+
+    def foto_persona(self, persona_id: str, ancho: int = 160, alto: int = 200) -> bytes | None:
+        """PNG de la fotografía descifrada, o None si la persona no tiene."""
+        foto = self.personas.foto(persona_id)
+        return png_ajustado(foto, ancho, alto) if foto else None
+
+    def vista_previa_foto(self, ruta: str | Path, ancho: int = 120, alto: int = 150) -> bytes:
+        """PNG de un archivo elegido, antes de guardarlo. Lanza ValueError si no es una imagen."""
+        return png_ajustado(foto_normalizada(_leer_imagen(ruta)), ancho, alto)
 
     def obtener_persona(self, persona_id: str) -> dict | None:
         return self.personas.obtener(persona_id)
@@ -690,12 +687,6 @@ class ServicioBiblioteca:
 
     def contar_personas(self) -> int:
         return self.personas.contar()
-
-    def contar_cifrado_heredado(self) -> int:
-        return sum(1 for persona in self.personas.listar() if persona["cifrado_heredado"])
-
-    def migrar_cifrado_heredado(self) -> int:
-        return self.personas.migrar_cifrado_heredado()
 
     @property
     def max_libros_por_persona(self) -> int:
@@ -737,7 +728,7 @@ def describir_error(error: Exception) -> dict:
     """Traduce una excepción del backend a {titulo, mensaje, tipo} para mostrarla al usuario.
 
     `tipo` es "aviso" (el usuario puede corregirlo) o "error"; `categoria` es validacion, modelo,
-    redis, integridad, red o inesperado. El mensaje nunca incluye datos personales.
+    mongo, integridad, red o inesperado. El mensaje nunca incluye datos personales.
     """
     import gestor_modelos
     if isinstance(error, ValueError):
@@ -746,15 +737,21 @@ def describir_error(error: Exception) -> dict:
         return {"titulo": "Modelo no disponible", "mensaje": str(error), "tipo": "error", "categoria": "modelo"}
     if isinstance(error, gestor_modelos.ErrorDescarga):
         return {"titulo": "Descarga del modelo", "mensaje": str(error), "tipo": "error", "categoria": "modelo"}
-    if isinstance(error, redis.AuthenticationError):
-        return {"titulo": "Redis rechazó la conexión",
-                "mensaje": "El usuario o la contraseña de Redis (REDIS_USUARIO / REDIS_PASSWORD) no son correctos.",
-                "tipo": "error", "categoria": "redis"}
-    if isinstance(error, (redis.ConnectionError, redis.TimeoutError)):
-        return {"titulo": "Sin conexión con Redis",
-                "mensaje": f"No se pudo comunicar con Redis en {config.REDIS_HOST}:{config.REDIS_PORT}. "
-                           "Verifica que el servidor esté encendido y vuelve a intentarlo.",
-                "tipo": "error", "categoria": "redis"}
+    if isinstance(error, ErrorReplicaSet):
+        return {"titulo": "MongoDB sin replica set", "mensaje": str(error), "tipo": "error", "categoria": "mongo"}
+    if isinstance(error, ConnectionFailure):
+        return {"titulo": "Sin conexión con MongoDB",
+                "mensaje": f"No se pudo comunicar con MongoDB en {direccion_segura()}. Verifica que el "
+                           "servidor esté encendido (docker compose up -d) y vuelve a intentarlo.",
+                "tipo": "error", "categoria": "mongo"}
+    if isinstance(error, OperationFailure) and error.code in (13, 18):
+        return {"titulo": "MongoDB rechazó la operación",
+                "mensaje": "El usuario o la contraseña de MONGO_URI no son correctos o no tienen permiso.",
+                "tipo": "error", "categoria": "mongo"}
+    if isinstance(error, OperationFailure) and error.code == 121:
+        return {"titulo": "El dato no cumple el esquema",
+                "mensaje": "MongoDB rechazó el documento porque no cumple el esquema de la colección.",
+                "tipo": "aviso", "categoria": "validacion"}
     if isinstance(error, ErrorCifrado):
         return {"titulo": "Error de integridad",
                 "mensaje": "Un dato cifrado no pudo verificarse. Puede haber sido alterado o la llave no es la "

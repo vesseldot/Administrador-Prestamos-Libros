@@ -28,6 +28,7 @@ def app(servicio, monkeypatch):
     from ui.componentes import Formulario
     for modulo in (vista_libros, vista_personas, vista_prestamos):
         monkeypatch.setattr(modulo, "confirmar", lambda *a, **k: True, raising=False)
+    monkeypatch.setattr(vista_personas, "mostrar_aviso", lambda *a, **k: True)
     for intento in range(3):
         try:
             aplicacion = AplicacionBiblioteca(servicio)
@@ -123,6 +124,10 @@ def test_flujo_completo_desde_la_interfaz(app, servicio):
     vista._filtrar()
     assert [f["id"] for f in vista.tabla.filas] == ["libro03"]
     vista._limpiar()
+    vista.combos["anio"].set("2011")
+    vista._filtrar()
+    assert len(vista.tabla.filas) == 5
+    vista._limpiar()
 
     app.navegar("busqueda")
     busqueda = app._vistas["busqueda"]
@@ -216,4 +221,62 @@ def test_portada_en_la_ficha_y_en_la_busqueda(app, servicio, tmp_path):
     app.update()
     esperar(app)
     assert configuracion.lbl_portadas.cget("text").startswith("0 de 1 libros con portada")
+    assert app.errores == []
+
+
+def _llenar_persona(formulario, datos):
+    for clave, valor in datos.items():
+        widget, tipo = formulario.widgets[clave]
+        if tipo == "combo":
+            widget.set(valor)
+        elif tipo == "check":
+            widget.variable.set(valor)
+        else:
+            widget.delete(0, "end")
+            widget.insert(0, str(valor))
+
+
+def test_sin_aceptar_el_aviso_no_se_abre_la_captura(app, monkeypatch):
+    import ui.vistas.personas as vista_personas
+    app.navegar("personas")
+    esperar(app)
+    monkeypatch.setattr(vista_personas, "mostrar_aviso", lambda *a, **k: False)
+    app._vistas["personas"].alta()
+    app.update()
+    assert not formularios(app)
+
+
+def test_alta_de_persona_con_fotografia_desde_la_interfaz(app, servicio, tmp_path):
+    from PIL import Image
+    archivo = tmp_path / "foto.jpg"
+    Image.new("RGB", (400, 500), (30, 140, 90)).save(archivo)
+    app.navegar("personas")
+    esperar(app)
+    vista = app._vistas["personas"]
+    vista.alta()
+    app.update()
+    formulario = formularios(app)[-1]
+    _llenar_persona(formulario, persona_ejemplo())
+    campo = formulario.widgets["fotografia"][0]
+    campo.asignar(str(archivo))
+    assert campo.marco.con_imagen
+    formulario._guardar()
+    app.update()
+    assert not formularios(app) and servicio.obtener_persona("P0001")["tiene_fotografia"]
+
+    vista.ver_ficha()
+    app.update()
+    fichas = [w for w in vista.winfo_children() if w.__class__.__name__ == "FichaPersona"]
+    assert fichas and fichas[0].foto.con_imagen
+    fichas[0].destroy()
+
+    vista.editar()
+    app.update()
+    edicion = formularios(app)[-1]
+    campo = edicion.widgets["fotografia"][0]
+    assert campo.marco.con_imagen and campo.get() == ""
+    campo.quitar()
+    edicion._guardar()
+    app.update()
+    assert not servicio.obtener_persona("P0001")["tiene_fotografia"]
     assert app.errores == []

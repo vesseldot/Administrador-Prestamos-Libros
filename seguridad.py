@@ -6,7 +6,7 @@
   que se obtiene de BIBLIOTECA_AES_KEY o de secrets/biblioteca_aes.key.
 - Índice ciego HMAC-SHA256 para detectar correos duplicados sin descifrar.
 - Hash scrypt para la contraseña del operador.
-- Lectura de valores heredados cifrados con Fernet (clave.key), solo lectura.
+- La fotografía de la persona se cifra igual, como contenido binario.
 """
 import base64
 import binascii
@@ -80,37 +80,39 @@ def cargar_llave_maestra(crear_si_falta: bool = True) -> bytes:
     return _desde_b64(texto)
 
 
-def cargar_llave_legada() -> bytes | None:
-    """Llave Fernet del esquema anterior, solo para leer datos heredados."""
-    desde_entorno = os.environ.get("BIBLIOTECA_KEY")
-    if desde_entorno:
-        return desde_entorno.encode("ascii")
-    if config.ARCHIVO_LLAVE_LEGADA.exists():
-        return config.ARCHIVO_LLAVE_LEGADA.read_bytes().strip()
-    return None
-
-
 def _derivar(llave_maestra: bytes, proposito: bytes) -> bytes:
     return HKDF(algorithm=hashes.SHA256(), length=LONGITUD_LLAVE, salt=None,
                 info=proposito).derive(llave_maestra)
 
 
 class Cifrador:
-    """Cifra y descifra campos de texto con AES-256-GCM."""
+    """Cifra y descifra campos de texto y archivos con AES-256-GCM."""
 
-    def __init__(self, llave_maestra: bytes | None = None, llave_legada: bytes | None = None):
+    def __init__(self, llave_maestra: bytes | None = None):
         llave_maestra = llave_maestra or cargar_llave_maestra()
         self._aes = AESGCM(_derivar(llave_maestra, b"biblioteca/datos-personales/v2"))
         self._llave_indice = _derivar(llave_maestra, b"biblioteca/indice-correo/v2")
-        self._fernet = None
-        if llave_legada:
-            from cryptography.fernet import Fernet
-            self._fernet = Fernet(llave_legada)
 
     def cifrar(self, texto: str, contexto: str) -> str:
         nonce = os.urandom(LONGITUD_NONCE)
         cifrado = self._aes.encrypt(nonce, str(texto).encode("utf-8"), contexto.encode("utf-8"))
         return PREFIJO_TOKEN + _b64(nonce + cifrado)
+
+    def cifrar_bytes(self, datos: bytes, contexto: str) -> bytes:
+        """Cifra contenido binario (la fotografía) con el mismo AES-256-GCM que los textos."""
+        nonce = os.urandom(LONGITUD_NONCE)
+        return PREFIJO_TOKEN.encode("ascii") + nonce + self._aes.encrypt(nonce, datos, contexto.encode("utf-8"))
+
+    def descifrar_bytes(self, cifrado: bytes, contexto: str) -> bytes:
+        prefijo = PREFIJO_TOKEN.encode("ascii")
+        if not cifrado.startswith(prefijo):
+            raise ErrorCifrado("Formato de cifrado desconocido.")
+        cuerpo = cifrado[len(prefijo):]
+        try:
+            return self._aes.decrypt(cuerpo[:LONGITUD_NONCE], cuerpo[LONGITUD_NONCE:],
+                                     contexto.encode("utf-8"))
+        except (InvalidTag, ValueError) as error:
+            raise ErrorCifrado("Dato alterado o llave incorrecta.") from error
 
     def descifrar(self, token: str, contexto: str) -> str:
         if not token:
@@ -122,17 +124,7 @@ class Cifrador:
                 return self._aes.decrypt(nonce, cifrado, contexto.encode("utf-8")).decode("utf-8")
             except (InvalidTag, binascii.Error, ValueError) as error:
                 raise ErrorCifrado("Dato alterado o llave incorrecta.") from error
-        if self._fernet is not None:
-            from cryptography.fernet import InvalidToken
-            try:
-                return self._fernet.decrypt(token.encode("ascii")).decode("utf-8")
-            except (InvalidToken, ValueError) as error:
-                raise ErrorCifrado("Dato heredado ilegible con la llave anterior.") from error
         raise ErrorCifrado("Formato de cifrado desconocido.")
-
-    @staticmethod
-    def es_heredado(token: str) -> bool:
-        return bool(token) and not token.startswith(PREFIJO_TOKEN)
 
     def hash_indice(self, texto: str) -> str:
         normalizado = texto.strip().lower().encode("utf-8")
@@ -253,10 +245,11 @@ La Biblioteca (el "Responsable") recaba sus datos personales para:
   • Contactarle en caso de retraso en la devolución.
 
 Datos que se recaban: nombre, apellidos, fecha de nacimiento, género, correo,
-teléfono, domicilio, ocupación y tipo de usuario. No se recaban datos personales
-sensibles.
+teléfono, domicilio, ocupación, tipo de usuario y, de forma opcional, una
+fotografía para identificarle en el mostrador. No se recaban datos personales
+sensibles ni se aplica reconocimiento facial a la fotografía.
 
-Medidas de seguridad: sus datos se almacenan cifrados (AES-256-GCM), se muestran
+Medidas de seguridad: sus datos y su fotografía se almacenan cifrados (AES-256-GCM), se muestran
 parcialmente ocultos y solo el personal autorizado, identificado con contraseña,
 puede consultarlos. No se transfieren a terceros.
 

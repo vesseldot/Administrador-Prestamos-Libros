@@ -21,7 +21,6 @@ def mostrar_estado():
     except seguridad.ErrorLlave as error:
         print(f"Llave AES-256: {error}")
     print("Contraseña de operador:", "configurada" if seguridad.leer_hash_operador() else "NO configurada")
-    print("Llave heredada (Fernet):", "presente" if seguridad.cargar_llave_legada() else "no existe")
 
 
 def cambiar_contrasena():

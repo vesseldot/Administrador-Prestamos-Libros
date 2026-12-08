@@ -116,9 +116,9 @@ class AplicacionBiblioteca(tk.Tk):
 
         pie = tk.Frame(lateral, bg=COLOR["lateral"], padx=20, pady=18)
         pie.pack(side="bottom", fill="x")
-        self._lbl_redis = tk.Label(pie, text="● Redis", font=tema.f(9), fg=COLOR["lateral_texto"],
+        self._lbl_mongo = tk.Label(pie, text="● MongoDB", font=tema.f(9), fg=COLOR["lateral_texto"],
                                    bg=COLOR["lateral"], anchor="w")
-        self._lbl_redis.pack(fill="x")
+        self._lbl_mongo.pack(fill="x")
         self._lbl_modelo = tk.Label(pie, text="● Modelo: cargando…", font=tema.f(9), fg=COLOR["lateral_texto"],
                                     bg=COLOR["lateral"], anchor="w", justify="left", wraplength=200)
         self._lbl_modelo.pack(fill="x", pady=(4, 14))
@@ -165,14 +165,14 @@ class AplicacionBiblioteca(tk.Tk):
 
     def manejar_error(self, error: Exception):
         descripcion = describir_error(error)
-        if descripcion["categoria"] == "redis":
-            self._actualizar_redis(False)
+        if descripcion["categoria"] == "mongo":
+            self._actualizar_mongo(False)
         informar(self, descripcion["titulo"], descripcion["mensaje"], descripcion["tipo"])
 
-    def _actualizar_redis(self, conectado: bool | None = None):
+    def _actualizar_mongo(self, conectado: bool | None = None):
         if conectado is None:
-            conectado = self.servicio.redis_disponible()
-        self._lbl_redis.configure(text="● Redis conectado" if conectado else "● Redis sin conexión",
+            conectado = self.servicio.mongo_disponible()
+        self._lbl_mongo.configure(text="● MongoDB conectado" if conectado else "● MongoDB sin conexión",
                                   fg="#6EE7B7" if conectado else "#FCA5A5")
         return conectado
 
@@ -223,7 +223,7 @@ class AplicacionBiblioteca(tk.Tk):
     def _al_entrar(self, primera_vez: bool):
         self._bloqueado = False
         self._ultima_actividad = time.monotonic()
-        self._actualizar_redis()
+        self._actualizar_mongo()
         if primera_vez:
             self.navegar("dashboard")
             self._precargar_modelo()
@@ -250,7 +250,7 @@ class AplicacionBiblioteca(tk.Tk):
             self.actualizar_modelo()
             self.tareas.ejecutar(self.servicio.revisar_sincronizacion, self._avisar_sincronizacion,
                                  al_error=lambda e: log.warning("Revisión de sincronización fallida: %s", e),
-                                 mensaje="Revisando sincronización Redis ↔ Chroma…")
+                                 mensaje="Revisando sincronización MongoDB ↔ Chroma…")
 
         def fallo(error):
             self._lbl_modelo.configure(text=f"● {self.servicio.clave_modelo}\n   no disponible", fg="#FCA5A5")
@@ -261,7 +261,7 @@ class AplicacionBiblioteca(tk.Tk):
 
     def _avisar_sincronizacion(self, informe):
         if not informe.consistente:
-            self.notificador.mostrar("Redis y Chroma tienen diferencias. Revísalas en Configuración › "
+            self.notificador.mostrar("MongoDB y Chroma tienen diferencias. Revísalas en Configuración › "
                                      "Sincronización.", "aviso", 7000)
 
     def _mostrar_acceso(self, primera_vez=False, motivo=""):

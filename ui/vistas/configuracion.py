@@ -81,18 +81,16 @@ class VistaConfiguracion(Vista):
         marco = self._pestana("Sincronización")
         caja = tarjeta(marco)
         caja.pack(fill="both", expand=True)
-        encabezado_tarjeta(caja, "Redis ↔ ChromaDB",
-                           "Redis es la fuente de verdad de identificadores, metadatos y disponibilidad; Chroma "
-                           "guarda sinopsis, embeddings y una copia de los metadatos. Cada operación compensa los "
-                           "fallos, y aquí puedes revisar y reparar cualquier diferencia.")
+        encabezado_tarjeta(caja, "MongoDB ↔ ChromaDB",
+                           "MongoDB guarda el registro completo de cada libro; Chroma, solo la sinopsis, su "
+                           "embedding y el identificador. Cada operación compensa los fallos, y aquí puedes revisar "
+                           "y reparar cualquier diferencia.")
         botones = tk.Frame(caja, bg=COLOR["tarjeta"])
         botones.pack(fill="x", pady=(0, 12))
         Boton(botones, "Revisar", icono="buscar", variante="primario", comando=self.revisar_sync).pack(side="left")
-        Boton(botones, "Reparar metadatos", icono="sincronizar", comando=self.reparar_sync,
-              ayuda="Copia a Chroma los metadatos de Redis y limpia los pendientes.").pack(side="left", padx=8)
-        Boton(botones, "Importar documentos huérfanos", icono="importar", comando=self.importar_huerfanos,
-              ayuda="Da de alta en Redis los libros que solo existen en Chroma (migración del esquema "
-                    "anterior). Nunca borra documentos.").pack(side="left")
+        Boton(botones, "Reparar diferencias", icono="sincronizar", comando=self.reparar_sync,
+              ayuda="Termina las operaciones que quedaron pendientes. No borra sinopsis que no estén "
+                    "marcadas como pendientes.").pack(side="left", padx=8)
         self.salida_sync = caja_texto(caja, 16, solo_lectura=True, mono=True)
         self.salida_sync.pack(fill="both", expand=True)
 
@@ -108,17 +106,15 @@ class VistaConfiguracion(Vista):
         _fila_info(rejilla, 1, "Derivación de llaves", "HKDF-SHA256: una llave para cifrar y otra para el índice "
                                                        "ciego HMAC del correo.")
         self.lbl_llave = _fila_info(rejilla, 2, "Llave maestra", "")
-        self.lbl_heredado = _fila_info(rejilla, 3, "Cifrado heredado", "")
+        self.lbl_fotos = _fila_info(rejilla, 3, "Fotografías", "")
         _fila_info(rejilla, 4, "Visualización", "Correo y teléfono enmascarados en listados; datos completos solo "
                                                 "en la ficha ARCO o a petición, con sesión autenticada.")
         _fila_info(rejilla, 5, "Registro de eventos", "La bitácora y el archivo de log solo guardan identificadores, "
                                                       "nunca datos personales.")
         botones = tk.Frame(izquierda, bg=COLOR["tarjeta"])
         botones.pack(fill="x", pady=(12, 0))
-        self.btn_migrar = Boton(botones, "Migrar cifrado heredado", icono="sincronizar", comando=self.migrar_cifrado)
-        self.btn_migrar.pack(side="left")
         Boton(botones, "Aviso de privacidad", icono="escudo",
-              comando=lambda: mostrar_aviso(self)).pack(side="left", padx=8)
+              comando=lambda: mostrar_aviso(self)).pack(side="left")
 
         acceso = tarjeta(marco)
         acceso.pack(fill="x", pady=(12, 0))
@@ -273,16 +269,15 @@ class VistaConfiguracion(Vista):
                 return [f"{titulo}: 0"]
             return [f"{titulo}: {len(ids)}", f"   {', '.join(ids[:40])}{' …' if len(ids) > 40 else ''}"]
         lineas = ["Estado: " + ("CONSISTENTE ✓" if informe.consistente else "CON DIFERENCIAS"), ""]
-        lineas += lista("Libros en Redis sin documento en Chroma", informe.faltan_en_chroma)
-        lineas += lista("Documentos en Chroma sin registro en Redis", informe.huerfanos_en_chroma)
-        lineas += lista("Metadatos distintos entre bases", informe.metadatos_distintos)
+        lineas += lista("Libros en MongoDB sin documento en Chroma", informe.faltan_en_chroma)
+        lineas += lista("Documentos en Chroma sin libro en MongoDB", informe.huerfanos_en_chroma)
         lineas += lista("Operaciones pendientes de sincronizar", informe.pendientes)
         if extra:
             lineas += ["", extra]
         escribir(self.salida_sync, "\n".join(lineas))
 
     def revisar_sync(self):
-        self.tarea(self.servicio.revisar_sincronizacion, self._mostrar_informe, "Comparando Redis y Chroma…")
+        self.tarea(self.servicio.revisar_sincronizacion, self._mostrar_informe, "Comparando MongoDB y Chroma…")
 
     def reparar_sync(self):
         def trabajo():
@@ -291,7 +286,10 @@ class VistaConfiguracion(Vista):
 
         def listo(datos):
             resultado, informe = datos
-            extra = f"Reparación: {resultado['corregidos']} libro(s) corregidos."
+            extra = f"Reparación: {resultado['corregidos']} operación(es) pendiente(s) resuelta(s)."
+            if resultado["huerfanos"]:
+                extra += (f"\n{len(resultado['huerfanos'])} documento(s) de Chroma sin libro en MongoDB se "
+                          "conservan: comprueba que MONGO_DB apunte a la base correcta.")
             if resultado["sin_sinopsis"]:
                 extra += (f"\n{len(resultado['sin_sinopsis'])} libro(s) no tienen sinopsis en Chroma y deben "
                           "editarse o darse de alta de nuevo.")
@@ -299,25 +297,10 @@ class VistaConfiguracion(Vista):
             self.exito("Reparación terminada.")
         self.tarea(trabajo, listo, "Reparando sincronización…")
 
-    def importar_huerfanos(self):
-        def listo(resultado):
-            mostrar_reporte_lote(self, resultado)
-            self.revisar_sync()
-        self.tarea(self.servicio.importar_huerfanos, listo, "Importando documentos huérfanos…")
-
     def _refrescar_seguridad(self):
         estado = self.servicio.estado_seguridad()
         self.lbl_llave.configure(text=f"Presente · {estado['origen_llave']}")
-        legada = "presente (solo lectura)" if estado["llave_legada"] else "no existe"
-        self.lbl_heredado.configure(text=f"{estado['cifrado_heredado']} persona(s) con cifrado Fernet del esquema "
-                                         f"anterior · llave heredada {legada}")
-        self.btn_migrar.habilitar(estado["cifrado_heredado"] > 0)
-
-    def migrar_cifrado(self):
-        if confirmar(self, "Migrar cifrado", "¿Volver a cifrar con AES-256-GCM los registros heredados?", "Migrar"):
-            cantidad = self.servicio.migrar_cifrado_heredado()
-            self.exito(f"{cantidad} registro(s) migrados a AES-256-GCM.")
-            self._refrescar_seguridad()
+        self.lbl_fotos.configure(text=f"{estado['fotografias']} fotografía(s) guardadas cifradas en MongoDB.")
 
     def cambiar_contrasena(self):
         CambioContrasena(self, self.app.acceso, lambda: self.exito("Contraseña actualizada."))
@@ -328,10 +311,10 @@ class VistaConfiguracion(Vista):
 
         def listo(info):
             filas = [
-                ("Redis", f"{info['redis_host']}:{info['redis_port']} · base {info['redis_db']} · servidor "
-                          f"{info['redis_version']}"),
-                ("Espacio de nombres", f"prefijo '{info['prefijo']}' · {info['llaves_propias']} llave(s) · "
-                                       f"esquema v{info['esquema']}"),
+                ("MongoDB", f"{info['mongo_servidor']} · base {info['mongo_db']} · servidor "
+                            f"{info['mongo_version']} · replica set {info['mongo_replica_set']}"),
+                ("Colecciones", " · ".join(f"{nombre}: {total}" for nombre, total in info["colecciones"].items())),
+                ("Índices propios", f"{info['indices']} (ver demostrar_indices.py)"),
                 ("ChromaDB", info["chroma_path"]),
                 ("Colección activa", f"{info['coleccion']} · {info['documentos']} documento(s)"),
                 ("Modelo", f"{info['modelo']} · {info['dispositivo']}"),
@@ -351,7 +334,7 @@ class VistaConfiguracion(Vista):
         estado = self.servicio.estado_portadas()
         busqueda = "permitida" if estado["descarga_permitida"] else "desactivada (BIBLIOTECA_DESCARGAR_PORTADAS=0)"
         self.lbl_portadas.configure(text=f"{estado['con_portada']} de {estado['total']} libros con portada\n"
-                                         f"Carpeta: {estado['carpeta']}\nBúsqueda en internet: {busqueda}")
+                                         f"Se guardan en: {estado['almacen']}\nBúsqueda en internet: {busqueda}")
         faltan = estado["con_portada"] < estado["total"]
         self.btn_portadas.habilitar(estado["descarga_permitida"] and faltan and not self._descargando_portadas)
 

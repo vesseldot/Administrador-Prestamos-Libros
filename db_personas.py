@@ -1,35 +1,49 @@
-"""Personas en Redis, con datos personales cifrados por campo.
+"""Personas en MongoDB, con datos personales y fotografía cifrados.
 
-Llaves (bajo el prefijo configurado):
-  persona:contador          STRING   generador de ids P0001, P0002…
-  personas                  SET      ids de todas las personas
-  persona:{id}              HASH     campos cifrados + tipo_usuario + metadatos de consentimiento
-  idx:correo:{hmac}         STRING   id de la persona dueña del correo
+Documento de la colección `personas` (validado por `$jsonSchema`):
+  _id                      P0001, P0002…
+  nombre … ocupacion       cada campo cifrado por separado (AES-256-GCM, "v2:…")
+  fotografia               imagen JPEG cifrada (binData), opcional
+  tipo_usuario             en claro (se usa para filtrar y no identifica a nadie)
+  correo_hash              HMAC del correo: permite impedir duplicados sin descifrar
+  acepta_aviso_privacidad, fecha_aviso, fecha_registro, fecha_actualizacion
 """
-import redis
+from bson.binary import Binary
+from pymongo.errors import DuplicateKeyError
 
-from db_redis import Llaves, RegistroActividad, marca_tiempo
+from db_mongo import CAMPOS_PERSONA_CIFRADOS, RegistroActividad, marca_tiempo, siguiente_numero
 from seguridad import Cifrador, ErrorCifrado
 from validaciones import calcular_edad, normalizar_texto, validar_persona
 
-CAMPOS_CIFRADOS = ["nombre", "apellido_paterno", "apellido_materno", "fecha_nacimiento",
-                   "genero", "correo", "telefono", "calle_numero", "colonia", "ciudad",
-                   "estado", "codigo_postal", "ocupacion"]
+CAMPOS_CIFRADOS = CAMPOS_PERSONA_CIFRADOS
 CAMPOS_CLAROS = ["tipo_usuario"]
 CAMPOS_BUSQUEDA = ["id", "nombre_completo", "tipo_usuario", "ocupacion", "ciudad", "estado"]
+SIN_FOTO = {"fotografia": 0}
 
 
 class PersonaNoEncontrada(ValueError):
     pass
 
 
+def consulta_con_prestamos() -> list[dict]:
+    """Pipeline de personas con préstamos activos: `$lookup` de personas hacia préstamos."""
+    return [
+        {"$lookup": {"from": "prestamos", "localField": "_id", "foreignField": "persona_id",
+                     "pipeline": [{"$match": {"estado": "activo"}},
+                                  {"$sort": {"fecha_prestamo": 1, "_id": 1}}],
+                     "as": "prestamos"}},
+        {"$match": {"prestamos.0": {"$exists": True}}},
+        {"$project": SIN_FOTO},
+        {"$sort": {"_id": 1}},
+    ]
+
+
 class GestorPersonas:
-    def __init__(self, r: redis.Redis, cifrador: Cifrador | None = None,
-                 llaves: Llaves | None = None, actividad: RegistroActividad | None = None):
-        self.r = r
+    def __init__(self, db, cifrador: Cifrador | None = None, actividad: RegistroActividad | None = None):
+        self.db = db
+        self.coleccion = db.personas
         self.cif = cifrador or Cifrador()
-        self.llaves = llaves or Llaves()
-        self.actividad = actividad or RegistroActividad(r, self.llaves)
+        self.actividad = actividad or RegistroActividad(db)
 
     def _contexto(self, persona_id: str, campo: str) -> str:
         return f"persona:{persona_id}:{campo}"
@@ -40,6 +54,9 @@ class GestorPersonas:
         registro.update({c: datos[c] for c in CAMPOS_CLAROS})
         return registro
 
+    def _foto_cifrada(self, persona_id: str, foto: bytes) -> Binary:
+        return Binary(self.cif.cifrar_bytes(foto, self._contexto(persona_id, "fotografia")))
+
     @staticmethod
     def _validar(datos: dict) -> dict:
         limpio, errores = validar_persona(datos)
@@ -48,71 +65,70 @@ class GestorPersonas:
         return limpio
 
     def existe(self, persona_id: str) -> bool:
-        return bool(self.r.exists(self.llaves.persona(persona_id)))
+        return self.coleccion.count_documents({"_id": persona_id}, limit=1) > 0
 
-    def registrar(self, datos: dict) -> str:
+    def registrar(self, datos: dict, foto: bytes | None = None) -> str:
         limpio = self._validar(datos)
         hash_correo = self.cif.hash_indice(limpio["correo"])
-        llave_indice = self.llaves.idx_correo(hash_correo)
-        if self.r.exists(llave_indice):
+        if self.coleccion.count_documents({"correo_hash": hash_correo}, limit=1):
             raise ValueError("Ese correo ya está registrado.")
-        persona_id = f"P{self.r.incr(self.llaves.persona_contador):04d}"
-        if not self.r.set(llave_indice, persona_id, nx=True):
-            raise ValueError("Ese correo ya está registrado.")
+        persona_id = f"P{siguiente_numero(self.db, 'persona'):04d}"
         ahora = marca_tiempo()
-        registro = self._registro_cifrado(persona_id, limpio)
-        registro.update({"id": persona_id, "correo_hash": hash_correo,
-                         "acepta_aviso_privacidad": "1", "fecha_aviso": ahora,
-                         "fecha_registro": ahora, "fecha_actualizacion": ahora})
+        documento = {"_id": persona_id, **self._registro_cifrado(persona_id, limpio),
+                     "correo_hash": hash_correo, "acepta_aviso_privacidad": True,
+                     "fecha_aviso": ahora, "fecha_registro": ahora, "fecha_actualizacion": ahora}
+        if foto:
+            documento["fotografia"] = self._foto_cifrada(persona_id, foto)
         try:
-            pipe = self.r.pipeline()
-            pipe.hset(self.llaves.persona(persona_id), mapping=registro)
-            pipe.sadd(self.llaves.personas, persona_id)
-            pipe.execute()
-        except redis.RedisError:
-            self.r.delete(llave_indice)
-            raise
-        self.actividad.registrar("persona_alta", f"Alta de la persona {persona_id}",
-                                 persona=persona_id)
+            self.coleccion.insert_one(documento)
+        except DuplicateKeyError as error:
+            raise ValueError("Ese correo ya está registrado.") from error
+        self.actividad.registrar("persona_alta", f"Alta de la persona {persona_id}", persona=persona_id)
         return persona_id
 
-    def actualizar(self, persona_id: str, datos: dict):
-        llave = self.llaves.persona(persona_id)
-        if not self.r.exists(llave):
+    def actualizar(self, persona_id: str, datos: dict, foto: bytes | None = None, quitar_foto: bool = False):
+        """Rectifica los datos. La fotografía se conserva salvo que se envíe otra o se pida quitarla."""
+        if not self.existe(persona_id):
             raise PersonaNoEncontrada(f"No existe la persona {persona_id}.")
         limpio = self._validar(datos)
-        hash_nuevo = self.cif.hash_indice(limpio["correo"])
-        hash_anterior = self.r.hget(llave, "correo_hash")
-        if hash_nuevo != hash_anterior:
-            if not self.r.set(self.llaves.idx_correo(hash_nuevo), persona_id, nx=True):
-                raise ValueError("Ese correo ya está registrado con otra persona.")
-        registro = self._registro_cifrado(persona_id, limpio)
-        registro.update({"correo_hash": hash_nuevo, "acepta_aviso_privacidad": "1",
-                         "fecha_actualizacion": marca_tiempo()})
-        pipe = self.r.pipeline()
-        pipe.hset(llave, mapping=registro)
-        pipe.hsetnx(llave, "fecha_aviso", registro["fecha_actualizacion"])
-        if hash_anterior and hash_anterior != hash_nuevo:
-            pipe.delete(self.llaves.idx_correo(hash_anterior))
-        pipe.execute()
+        cambios = {**self._registro_cifrado(persona_id, limpio),
+                   "correo_hash": self.cif.hash_indice(limpio["correo"]),
+                   "acepta_aviso_privacidad": True, "fecha_actualizacion": marca_tiempo()}
+        operacion = {"$set": cambios}
+        if foto:
+            cambios["fotografia"] = self._foto_cifrada(persona_id, foto)
+        elif quitar_foto:
+            operacion["$unset"] = {"fotografia": ""}
+        try:
+            self.coleccion.update_one({"_id": persona_id}, operacion)
+        except DuplicateKeyError as error:
+            raise ValueError("Ese correo ya está registrado con otra persona.") from error
         self.actividad.registrar("persona_actualizada",
                                  f"Rectificación de datos de {persona_id}", persona=persona_id)
 
-    def _descifrar(self, persona_id: str, crudo: dict) -> dict:
-        persona = {"id": persona_id, "integridad_ok": True, "cifrado_heredado": False}
+    def foto(self, persona_id: str) -> bytes | None:
+        """Fotografía descifrada, o None si no tiene. Lanza ErrorCifrado si fue alterada."""
+        documento = self.coleccion.find_one({"_id": persona_id}, {"fotografia": 1})
+        if not documento or "fotografia" not in documento:
+            return None
+        return self.cif.descifrar_bytes(bytes(documento["fotografia"]),
+                                        self._contexto(persona_id, "fotografia"))
+
+    def _descifrar(self, documento: dict) -> dict:
+        persona_id = documento["_id"]
+        persona = {"id": persona_id, "integridad_ok": True}
         for campo in CAMPOS_CIFRADOS:
-            token = crudo.get(campo, "")
             try:
-                persona[campo] = self.cif.descifrar(token, self._contexto(persona_id, campo))
-                persona["cifrado_heredado"] |= self.cif.es_heredado(token)
+                persona[campo] = self.cif.descifrar(documento.get(campo, ""),
+                                                    self._contexto(persona_id, campo))
             except ErrorCifrado:
                 persona[campo] = ""
                 persona["integridad_ok"] = False
         for campo in CAMPOS_CLAROS:
-            persona[campo] = crudo.get(campo, "")
-        persona["acepta_aviso_privacidad"] = crudo.get("acepta_aviso_privacidad") == "1"
+            persona[campo] = documento.get(campo, "")
+        persona["acepta_aviso_privacidad"] = documento.get("acepta_aviso_privacidad") is True
         for campo in ("fecha_aviso", "fecha_registro", "fecha_actualizacion"):
-            persona[campo] = crudo.get(campo, "")
+            persona[campo] = documento.get(campo, "")
         try:
             persona["edad"] = calcular_edad(persona["fecha_nacimiento"])
         except ValueError:
@@ -123,85 +139,86 @@ class GestorPersonas:
         persona["num_prestamos"] = 0
         return persona
 
+    def _prestamos_por_persona(self) -> dict[str, int]:
+        grupos = self.db.prestamos.aggregate([
+            {"$match": {"estado": "activo"}},
+            {"$group": {"_id": "$persona_id", "cantidad": {"$sum": 1}}}])
+        return {g["_id"]: g["cantidad"] for g in grupos}
+
     def obtener(self, persona_id: str) -> dict | None:
-        crudo = self.r.hgetall(self.llaves.persona(persona_id))
-        if not crudo:
+        documento = self.coleccion.find_one({"_id": persona_id}, SIN_FOTO)
+        if not documento:
             return None
-        persona = self._descifrar(persona_id, crudo)
-        persona["num_prestamos"] = self.r.scard(self.llaves.prestamos_activos_persona(persona_id))
+        persona = self._descifrar(documento)
+        persona["num_prestamos"] = self.db.prestamos.count_documents(
+            {"persona_id": persona_id, "estado": "activo"})
+        persona["tiene_fotografia"] = self.coleccion.count_documents(
+            {"_id": persona_id, "fotografia": {"$exists": True}}, limit=1) > 0
         return persona
 
-    def ids(self) -> list[str]:
-        return sorted(self.r.smembers(self.llaves.personas))
-
     def contar(self) -> int:
-        return self.r.scard(self.llaves.personas)
+        return self.coleccion.count_documents({})
 
-    def listar(self, ids: list[str] | None = None, solo_con_prestamos: bool = False) -> list[dict]:
-        if ids is None:
-            origen = self.llaves.personas_con_prestamo if solo_con_prestamos else self.llaves.personas
-            ids = sorted(self.r.smembers(origen))
-        if not ids:
-            return []
-        pipe = self.r.pipeline()
-        for persona_id in ids:
-            pipe.hgetall(self.llaves.persona(persona_id))
-            pipe.scard(self.llaves.prestamos_activos_persona(persona_id))
-        resultados = pipe.execute()
+    def listar(self, tipo_usuario: str | None = None) -> list[dict]:
+        filtro = {"tipo_usuario": tipo_usuario} if tipo_usuario else {}
+        activos = self._prestamos_por_persona()
         personas = []
-        for persona_id, crudo, activos in zip(ids, resultados[::2], resultados[1::2]):
-            if crudo:
-                persona = self._descifrar(persona_id, crudo)
-                persona["num_prestamos"] = activos
-                personas.append(persona)
+        for documento in self.coleccion.find(filtro, SIN_FOTO).sort("_id", 1):
+            persona = self._descifrar(documento)
+            persona["num_prestamos"] = activos.get(persona["id"], 0)
+            personas.append(persona)
+        return personas
+
+    def con_prestamos(self) -> list[dict]:
+        """Personas con préstamos activos, cada una con la lista de esos préstamos."""
+        personas = []
+        for documento in self.coleccion.aggregate(consulta_con_prestamos()):
+            prestamos = documento.pop("prestamos")
+            persona = self._descifrar(documento)
+            persona["num_prestamos"] = len(prestamos)
+            persona["prestamos"] = prestamos
+            personas.append(persona)
         return personas
 
     def buscar(self, texto: str, tipo_usuario: str | None = None,
                solo_con_prestamos: bool = False) -> list[dict]:
-        """Busca por id, nombre, apellidos, tipo de usuario, ocupación, ciudad o estado."""
-        consulta = normalizar_texto(texto)
-        personas = self.listar(solo_con_prestamos=solo_con_prestamos)
+        """Busca por id, nombre, apellidos, tipo de usuario, ocupación, ciudad o estado.
+
+        El tipo de usuario se filtra en MongoDB; el texto se compara después de descifrar,
+        porque la base solo ve datos cifrados.
+        """
+        if solo_con_prestamos:
+            personas = [p for p in self.con_prestamos()
+                        if not tipo_usuario or p["tipo_usuario"] == tipo_usuario]
+        else:
+            personas = self.listar(tipo_usuario)
+        palabras = normalizar_texto(texto).split()
+        if not palabras:
+            return personas
         resultado = []
         for persona in personas:
-            if tipo_usuario and persona["tipo_usuario"] != tipo_usuario:
-                continue
-            if consulta:
-                campos = " ".join(normalizar_texto(persona.get(c, "")) for c in CAMPOS_BUSQUEDA)
-                if not all(palabra in campos for palabra in consulta.split()):
-                    continue
-            resultado.append(persona)
+            campos = " ".join(normalizar_texto(persona.get(c, "")) for c in CAMPOS_BUSQUEDA)
+            if all(palabra in campos for palabra in palabras):
+                resultado.append(persona)
         return resultado
 
     def eliminar(self, persona_id: str):
-        """Derecho ARCO de cancelación: elimina los datos personales.
+        """Derecho ARCO de cancelación: elimina los datos personales y la fotografía.
 
-        El historial de préstamos se conserva solo con el identificador.
+        El historial de préstamos se conserva solo con el identificador. Va en una
+        transacción para que no pueda prestarse un libro mientras se elimina.
         """
-        llave = self.llaves.persona(persona_id)
-        if not self.r.exists(llave):
-            raise PersonaNoEncontrada(f"No existe la persona {persona_id}.")
-        if self.r.scard(self.llaves.prestamos_activos_persona(persona_id)):
-            raise ValueError("No se puede eliminar: la persona tiene libros prestados.")
-        hash_correo = self.r.hget(llave, "correo_hash")
-        pipe = self.r.pipeline()
-        pipe.delete(llave)
-        if hash_correo:
-            pipe.delete(self.llaves.idx_correo(hash_correo))
-        pipe.srem(self.llaves.personas, persona_id)
-        pipe.srem(self.llaves.personas_con_prestamo, persona_id)
-        pipe.execute()
+        def transaccion(sesion):
+            if not self.coleccion.delete_one({"_id": persona_id}, session=sesion).deleted_count:
+                raise PersonaNoEncontrada(f"No existe la persona {persona_id}.")
+            if self.db.prestamos.count_documents({"persona_id": persona_id, "estado": "activo"},
+                                                 session=sesion):
+                raise ValueError("No se puede eliminar: la persona tiene libros prestados.")
+
+        with self.db.client.start_session() as sesion:
+            sesion.with_transaction(transaccion)
         self.actividad.registrar("persona_eliminada",
                                  f"Cancelación de datos de {persona_id}", persona=persona_id)
-
-    def migrar_cifrado_heredado(self) -> int:
-        """Vuelve a cifrar con AES-256-GCM los registros que aún usan Fernet."""
-        migradas = 0
-        for persona in self.listar():
-            if persona["cifrado_heredado"] and persona["integridad_ok"]:
-                registro = self._registro_cifrado(persona["id"], persona)
-                self.r.hset(self.llaves.persona(persona["id"]), mapping=registro)
-                migradas += 1
-        return migradas
 
     def exportar_datos(self, persona_id: str, prestamos: list[dict]) -> dict:
         """Derecho ARCO de acceso: datos de la persona en un formato portable."""
