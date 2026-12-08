@@ -54,7 +54,7 @@ El proyecto pertenece a la materia de Bases de Datos NoSQL. Demuestra:
 
 | Tecnología | Versión probada | Papel |
 |---|---|---|
-| Python | 3.14.6 (mínimo 3.10) | Lenguaje de todo el sistema. |
+| Python | 3.14.6 (mínimo 3.11) | Lenguaje de todo el sistema. |
 | Tkinter / ttk | Tk 8.6 | Interfaz de escritorio. |
 | Redis | Servidor 8.10.1; cliente `redis` 8.1.0 | Fuente de verdad: libros, personas, préstamos y bitácora. |
 | ChromaDB | 1.5.9 | Base vectorial: sinopsis, embeddings y búsqueda. |

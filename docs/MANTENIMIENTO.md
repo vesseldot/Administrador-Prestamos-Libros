@@ -25,7 +25,7 @@ Revisa la versión de Python, las dependencias, la configuración (`config.valid
 |---|---|---|
 | `ModuleNotFoundError` | `python -c "import sys; print(sys.executable)"` muestra un Python fuera de `.venv`. | Activa `.venv` o selecciona su intérprete; `main.py` intenta relanzarse con él. |
 | Falta Tkinter | `python -m tkinter` falla. | Reinstala Python con Tcl/Tk. |
-| Versión incompatible | `python verificar.py` marca la versión de Python. | Usa Python 3.10 o superior. |
+| Versión incompatible | `python verificar.py` marca la versión de Python. | Usa Python 3.11 o superior (PyMongo 4.20.2 no se instala en 3.10). |
 | PyTorch sin CUDA | `python -c "import torch; print(torch.cuda.is_available())"` devuelve `False`. | Reinstala torch con el índice de tu CUDA o trabaja en CPU. |
 | Actualizar dependencias | — | `pip install -U -r requirements.txt` y después `python -m pytest tests`. |
 

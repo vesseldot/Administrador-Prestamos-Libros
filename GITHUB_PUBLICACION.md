@@ -58,7 +58,7 @@ Excluidos que existen hoy en la carpeta, verificado con `git status --ignored`:
 
 ## 4. Configuración necesaria para cada colaborador
 
-1. Python 3.10+ con Tkinter, Git y un servidor Redis 6+ (instalación local; Docker opcional).
+1. Python 3.11+ con Tkinter, Git y un servidor Redis 6+ (instalación local; Docker opcional).
 2. `pip install torch` (CUDA o CPU) y `pip install -r requirements.txt`.
 3. `cp .env.example .env` y ajustar la conexión a **su Redis local** (`REDIS_HOST`, `REDIS_PORT`, `REDIS_DB` vacía, `REDIS_USUARIO` y `REDIS_PASSWORD` si aplica).
 4. Comprobar con `redis-cli ping` y `python verificar.py`. Docker Compose es una alternativa opcional.

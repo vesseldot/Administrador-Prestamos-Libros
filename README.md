@@ -26,7 +26,7 @@ Redis es la fuente de verdad (libros, personas cifradas, préstamos y bitácora)
 
 ## Instalación rápida
 
-Requisitos: Python 3.10 o superior con Tkinter, Git y **un servidor Redis 6 o superior** (el que tengas instalado; Docker es opcional). La guía completa para Windows está en [docs/INSTALACION.md](docs/INSTALACION.md).
+Requisitos: Python 3.11 o superior con Tkinter, Git y **un servidor Redis 6 o superior** (el que tengas instalado; Docker es opcional). La guía completa para Windows está en [docs/INSTALACION.md](docs/INSTALACION.md).
 
 ```bash
 git clone https://github.com/vesseldot/Administrador-Prestamos-Libros.git

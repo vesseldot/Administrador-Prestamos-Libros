@@ -191,7 +191,7 @@ git push --force-with-lease    # solo si hiciste rebase de una rama que ya habí
 
 ## Convenciones de código
 
-- Python 3.10+, nombres descriptivos en español, igual que el resto del proyecto.
+- Python 3.11+, nombres descriptivos en español, igual que el resto del proyecto.
 - Sin comentarios que expliquen lo obvio; docstrings en las interfaces públicas y en los componentes complejos.
 - Configuración solo en `config.py` y `.env`; nada de valores importantes dispersos por el código.
 - Los datos personales nunca deben llegar a los registros (`log`) ni a la bitácora de actividad.

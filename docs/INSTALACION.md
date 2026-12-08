@@ -9,7 +9,7 @@ Guía paso a paso para dejar el proyecto funcionando en Windows 10 u 11 con Powe
 | Componente | Mínimo | Comprobación |
 |---|---|---|
 | Windows | 10 u 11, 64 bits | — |
-| Python | 3.10 o superior, con Tcl/Tk (probado con 3.14.6) | `python --version` y `python -m tkinter` |
+| Python | 3.11 o superior, con Tcl/Tk (probado con 3.14.6; PyMongo 4.20.2 exige 3.11) | `python --version` y `python -m tkinter` |
 | Git | Cualquier versión reciente | `git --version` |
 | Redis | 6.0 o superior | `redis-cli ping` → `PONG` |
 | Disco | ~4 GB (dependencias + modelo de 1.2 GB) | — |
