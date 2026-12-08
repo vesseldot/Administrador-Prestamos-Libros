@@ -71,6 +71,9 @@ def evaluar(nombre, clave, instruccion, libros, consultas) -> dict:
     carga = time.perf_counter() - inicio
     cliente = chromadb.EphemeralClient(settings=Settings(anonymized_telemetry=False))
     indice = GestorLibros(clave_modelo=clave, fabrica_modelo=lambda _c: modelo, cliente=cliente)
+    # El título del primer resultado sale de los libros evaluados, no de los metadatos de Chroma
+    # (que se reducirán al id). Se calcula fuera de la medición del tiempo de indexado.
+    titulos = {libro["id"]: libro["titulo"] for libro in libros}
     try:
         inicio = time.perf_counter()
         indice.agregar(libros)
@@ -97,7 +100,7 @@ def evaluar(nombre, clave, instruccion, libros, consultas) -> dict:
             categoria["hit5"] += bool(posicion and posicion <= 5)
             if posicion != 1:
                 fallos.append({"id": consulta["id"], "texto": consulta["texto"], "posicion": posicion,
-                               "primero": resultados[0]["metadatos"]["titulo"] if resultados else "",
+                               "primero": titulos[resultados[0]["id"]] if resultados else "",
                                "similitud": resultados[0]["similitud"] if resultados else 0})
     finally:
         cliente.delete_collection(indice.coleccion.name)

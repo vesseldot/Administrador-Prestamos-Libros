@@ -1,3 +1,4 @@
+import logging
 import time
 
 import pytest
@@ -217,3 +218,175 @@ def test_portada_en_la_ficha_y_en_la_busqueda(app, servicio, tmp_path):
     esperar(app)
     assert configuracion.lbl_portadas.cget("text").startswith("0 de 1 libros con portada")
     assert app.errores == []
+
+
+# --------------------------------------------------------------------------------------------------
+# Aviso de privacidad antes del registro (LFPDPPP) y errores del filtro del catálogo
+# --------------------------------------------------------------------------------------------------
+
+def _avisos(app):
+    """Ventanas «Aviso de privacidad» abiertas (el diálogo es hijo de la vista, no de la ventana principal)."""
+    encontrados, pendientes = [], [app]
+    while pendientes:
+        widget = pendientes.pop()
+        if widget.winfo_class() == "Toplevel" and widget.title() == "Aviso de privacidad":
+            encontrados.append(widget)
+        pendientes.extend(widget.winfo_children())
+    return encontrados
+
+
+def _boton(ventana, texto):
+    from ui.componentes import Boton
+    pendientes = [ventana]
+    while pendientes:
+        widget = pendientes.pop()
+        if isinstance(widget, Boton) and widget._etiqueta.cget("text") == texto:
+            return widget
+        pendientes.extend(widget.winfo_children())
+    raise LookupError(f"No hay un botón «{texto}» en el aviso")
+
+
+def _abrir_aviso_y_responder(app, respuesta):
+    """Abre el aviso modal y lo responde de forma programada, sin intervención manual.
+
+    Devuelve (lo que devolvió mostrar_aviso, si la respuesta llegó a darse).
+    """
+    from ui.vistas import personas
+    respondido = []
+
+    def responder():
+        ventana = _avisos(app)[-1]
+        if respuesta == "escape":
+            ventana.event_generate("<Escape>")
+        elif respuesta == "cerrar_ventana":
+            ventana.destroy()
+        else:
+            _boton(ventana, {"aceptar": "Acepto y continuar", "rechazar": "No acepto"}[respuesta]).invocar()
+        respondido.append(respuesta)
+
+    app.after(100, responder)
+    # Red de seguridad: si la respuesta no llegara, el diálogo se cierra y la prueba falla en vez de colgarse.
+    seguridad = app.after(5000, lambda: [ventana.destroy() for ventana in _avisos(app)])
+    try:
+        return personas.mostrar_aviso(app._vistas["personas"], pedir_aceptacion=True), bool(respondido)
+    finally:
+        app.after_cancel(seguridad)
+
+
+@pytest.mark.parametrize("respuesta, aceptado", [("aceptar", True), ("rechazar", False), ("escape", False),
+                                                 ("cerrar_ventana", False)])
+def test_el_aviso_solo_se_acepta_con_el_boton_de_aceptar(app, respuesta, aceptado):
+    app.navegar("personas")
+    resultado, respondido = _abrir_aviso_y_responder(app, respuesta)
+    assert respondido and resultado is aceptado
+    assert not _avisos(app)
+    assert app.errores == []
+
+
+def test_el_aviso_informativo_no_espera_respuesta(app):
+    from ui.vistas import personas
+    app.navegar("personas")
+    assert personas.mostrar_aviso(app._vistas["personas"]) is False
+    ventana, = _avisos(app)
+    _boton(ventana, "Cerrar").invocar()
+    app.update()
+    assert not _avisos(app)
+
+
+def test_alta_sin_aceptar_el_aviso_no_abre_el_formulario(app, servicio, monkeypatch):
+    from ui.vistas import personas
+    llamadas = []
+    monkeypatch.setattr(personas, "mostrar_aviso", lambda padre, **opciones: llamadas.append(opciones) or False)
+    app.navegar("personas")
+    app._vistas["personas"].alta()
+    app.update()
+    assert llamadas == [{"pedir_aceptacion": True}]
+    assert not formularios(app)
+    assert servicio.contar_personas() == 0
+
+
+def _formulario_de_alta_con_aviso_aceptado(app, monkeypatch):
+    from ui.vistas import personas
+    monkeypatch.setattr(personas, "mostrar_aviso", lambda padre, **opciones: True)
+    app.navegar("personas")
+    app._vistas["personas"].alta()
+    app.update()
+    formulario, = formularios(app)
+    return formulario
+
+
+def test_aceptar_el_aviso_abre_el_formulario_con_la_casilla_sin_marcar(app, monkeypatch):
+    formulario = _formulario_de_alta_con_aviso_aceptado(app, monkeypatch)
+    casilla, tipo = formulario.widgets["acepta_aviso_privacidad"]
+    assert tipo == "check"
+    assert casilla.variable.get() is False
+
+
+def test_sin_marcar_la_casilla_no_se_registra_a_la_persona(app, servicio, monkeypatch):
+    formulario = _formulario_de_alta_con_aviso_aceptado(app, monkeypatch)
+    for clave, valor in persona_ejemplo().items():
+        if clave in formulario.widgets and clave != "acepta_aviso_privacidad":
+            widget, tipo = formulario.widgets[clave]
+            if tipo == "combo":
+                widget.set(valor)
+            else:
+                widget.delete(0, "end")
+                widget.insert(0, str(valor))
+    formulario._guardar()
+    app.update()
+    assert servicio.contar_personas() == 0
+    assert formulario.winfo_exists()
+    assert "aviso de privacidad" in formulario._errores.cget("text")
+
+    casilla, _ = formulario.widgets["acepta_aviso_privacidad"]
+    casilla.variable.set(True)
+    formulario._guardar()
+    esperar(app)
+    assert servicio.contar_personas() == 1
+    assert not formularios(app)
+    assert app.errores == []
+
+
+def _fallar_con(error):
+    def fallar(*argumentos, **opciones):
+        raise error
+    return fallar
+
+
+def test_valueerror_al_filtrar_se_informa_y_la_tabla_se_conserva(app, servicio, monkeypatch, caplog):
+    servicio.importar_lote([libro_ejemplo(n) for n in range(1, 4)])
+    app.navegar("libros")
+    vista = app._vistas["libros"]
+    vista.refrescar()
+    esperar(app)
+    filas = list(vista.tabla.filas)
+    assert len(filas) == 3
+
+    error = ValueError("Filtro no válido")
+    monkeypatch.setattr(servicio, "filtrar_catalogo", _fallar_con(error))
+    with caplog.at_level(logging.ERROR, logger="biblioteca"):
+        vista._filtrar()
+    assert app.errores == [error]
+    assert list(vista.tabla.filas) == filas
+    assert not [r for r in caplog.records if r.getMessage() == "Excepción no controlada en la interfaz"]
+
+
+def test_una_excepcion_inesperada_al_filtrar_llega_al_manejador_global(app, servicio, monkeypatch, caplog):
+    app.navegar("libros")
+    esperar(app)
+    vista = app._vistas["libros"]
+    error = RuntimeError("fallo de programación")
+    monkeypatch.setattr(servicio, "filtrar_catalogo", _fallar_con(error))
+
+    with pytest.raises(RuntimeError):  # la vista no la captura
+        vista._filtrar()
+    assert app.errores == []
+
+    # Lanzada desde un evento de Tkinter, llega a report_callback_exception (_excepcion_no_controlada),
+    # que la registra con su traza y la muestra.
+    with caplog.at_level(logging.ERROR, logger="biblioteca"):
+        vista.combos["genero"].event_generate("<<ComboboxSelected>>")
+        app.update()
+    assert app.errores == [error]
+    registro, = [r for r in caplog.records if r.getMessage() == "Excepción no controlada en la interfaz"]
+    assert registro.exc_info[1] is error

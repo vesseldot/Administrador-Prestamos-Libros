@@ -36,7 +36,15 @@ COLUMNAS = [("id", "ID", 70, "w", False), ("nombre_completo", "Nombre", 230), ("
 TODOS = "Todos"
 
 
-def mostrar_aviso(padre):
+def mostrar_aviso(padre, pedir_aceptacion: bool = False) -> bool:
+    """Muestra el aviso de privacidad.
+
+    Sin `pedir_aceptacion` solo informa (botón «Cerrar») y devuelve False de inmediato.
+    Con `pedir_aceptacion` espera la respuesta y devuelve True únicamente si se pulsa
+    «Acepto y continuar»; «No acepto», Escape o cerrar la ventana devuelven False.
+    Aceptar aquí no guarda nada: el consentimiento se sigue registrando con la casilla
+    del formulario, que el servicio valida al guardar.
+    """
     ventana = tk.Toplevel(padre)
     ventana.withdraw()
     ventana.title("Aviso de privacidad")
@@ -53,12 +61,30 @@ def mostrar_aviso(padre):
     texto.configure(yscrollcommand=barra.set)
     texto.pack(side="left", fill="both", expand=True)
     barra.pack(side="right", fill="y")
-    Boton(ventana, "Cerrar", variante="primario", fondo=COLOR["fondo"], comando=ventana.destroy).pack(
-        anchor="e", padx=16, pady=(0, 16))
+    aceptado = []
+
+    def aceptar():
+        aceptado.append(True)
+        ventana.destroy()
+
+    pie = tk.Frame(ventana, bg=COLOR["fondo"])
+    pie.pack(fill="x", padx=16, pady=(0, 16))
+    if pedir_aceptacion:
+        Boton(pie, "Acepto y continuar", icono="aceptar", variante="primario", fondo=COLOR["fondo"],
+              comando=aceptar).pack(side="right")
+        Boton(pie, "No acepto", variante="secundario", fondo=COLOR["fondo"], comando=ventana.destroy).pack(
+            side="right", padx=(0, 8))
+        tk.Label(pie, text="Debe aceptarse antes de capturar cualquier dato personal.", font=tema.f(9),
+                 fg=COLOR["suave"], bg=COLOR["fondo"]).pack(side="left")
+    else:
+        Boton(pie, "Cerrar", variante="primario", fondo=COLOR["fondo"], comando=ventana.destroy).pack(side="right")
     ventana.bind("<Escape>", lambda e: ventana.destroy())
     centrar(ventana, padre)
     ventana.deiconify()
     ventana.grab_set()
+    if pedir_aceptacion:
+        padre.wait_window(ventana)
+    return bool(aceptado)
 
 
 class FichaPersona(tk.Toplevel):
@@ -219,6 +245,11 @@ class VistaPersonas(Vista):
         return fila["id"] if fila else None
 
     def alta(self):
+        # LFPDPPP: el aviso se presenta y se acepta antes de capturar cualquier dato personal.
+        # Si no se acepta, el formulario no se abre. La casilla del formulario no se marca sola.
+        if not mostrar_aviso(self, pedir_aceptacion=True):
+            return
+
         def guardar(datos, formulario):
             persona_id = self.servicio.registrar_persona(datos)
             formulario.destroy()

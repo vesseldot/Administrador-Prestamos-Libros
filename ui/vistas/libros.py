@@ -157,8 +157,14 @@ class VistaLibros(Vista):
 
     def _filtrar(self):
         valor = {c: ("" if combo.get() == TODOS else combo.get()) for c, combo in self.combos.items()}
-        filtrados = self.servicio.filtrar_catalogo(self._libros, self.texto.get(), valor["genero"],
-                                                   valor["idioma"], valor["estado"])
+        try:
+            filtrados = self.servicio.filtrar_catalogo(self._libros, self.texto.get(), valor["genero"],
+                                                       valor["idioma"], valor["estado"])
+        except ValueError as error:
+            # Filtro no válido: se explica al usuario y la tabla conserva su contenido. Cualquier otra
+            # excepción sigue llegando a _excepcion_no_controlada, que la registra con su traza.
+            self.app.manejar_error(error)
+            return
         mensaje = ("No hay libros. Registra uno o importa un lote." if not self._libros
                    else "Ningún libro coincide con los filtros.")
         self.tabla.cargar(filtrados, mensaje_vacio=mensaje)
