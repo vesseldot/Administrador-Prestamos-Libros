@@ -5,6 +5,9 @@ Uso:  python verificar.py
 import importlib
 import sys
 
+# PyMongo 4.20.2 (requirements.txt) no se publica para Python 3.10: el mínimo del proyecto es 3.11.
+PYTHON_MINIMO = (3, 11)
+
 DEPENDENCIAS = [("tkinter", "viene con Python (reinstala marcando 'tcl/tk')"),
                 ("chromadb", "pip install -r requirements.txt"),
                 ("redis", "pip install -r requirements.txt"),
@@ -21,8 +24,14 @@ def linea(correcto: bool, texto: str, ayuda: str = ""):
     return correcto
 
 
+def python_compatible(version=None) -> bool:
+    """Indica si una versión de Python (por defecto, la que ejecuta este archivo) cumple PYTHON_MINIMO."""
+    return tuple((sys.version_info if version is None else version)[:2]) >= PYTHON_MINIMO
+
+
 def main() -> int:
-    todo_bien = linea(sys.version_info >= (3, 10), f"Python {sys.version.split()[0]}", "Se necesita 3.10 o superior.")
+    todo_bien = linea(python_compatible(), f"Python {sys.version.split()[0]}",
+                      f"Se necesita {PYTHON_MINIMO[0]}.{PYTHON_MINIMO[1]} o superior.")
     print("\nDependencias")
     for modulo, ayuda in DEPENDENCIAS:
         try:

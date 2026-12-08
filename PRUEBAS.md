@@ -7,7 +7,7 @@ Todos los resultados de este documento provienen de ejecuciones reales. Lo que n
 ## 1. Cómo ejecutarlas
 
 ```powershell
-python -m pytest tests                                        # 304 correctas y 63 omitidas (fakeredis + Chroma temporal + modelo simulado); ejecución segura más reciente: 8 de diciembre de 2026
+python -m pytest tests                                        # 317 correctas y 63 omitidas (fakeredis + Chroma temporal + modelo simulado); ejecución segura más reciente: 8 de diciembre de 2026
 $env:BIBLIOTECA_PRUEBAS_REALES="1"; python -m pytest tests    # 167 pruebas (resultado histórico): añade la integración con servicios reales; no se ha vuelto a ejecutar ni verificar con el entorno real
 python verificar.py                                           # diagnóstico del entorno
 python evaluar_busqueda.py                                    # calidad de la búsqueda semántica
@@ -78,7 +78,7 @@ Servicio nativo `MongoDB-Biblioteca` (MongoDB 9.0.8, *replica set* `rs0`, `127.0
 | `test_mongo_integracion.py` | 62 | ✅ (servidor real) | Permisos de los usuarios, conexión autenticada, *replica set*, inicialización idempotente, `collMod`, 30 documentos inválidos rechazados con código 121, `id` repetido rechazado, ejemplares de una misma edición aceptados y migración del índice de ISBN (D8), uso de los índices con `explain()`, repositorios de libros, personas y préstamos, cifrado, transacciones reales (aborto y conflicto concurrente) y cierre de conexiones |
 
 - **Base aislada:** `biblioteca_verificacion`, en la que `app_biblioteca` ya tenía permiso; no se amplió ningún privilegio. Al terminar solo se borran las colecciones de las pruebas, la base desaparece y la base `biblioteca` del proyecto queda igual (lo comprueba la última prueba).
-- **Resultado global:** sin la variable, **304 correctas y 63 omitidas** (las 62 de MongoDB y la de Redis real), medido el 8 de diciembre de 2026 tras D8 y las 10 pruebas de interfaz del aviso de privacidad y del filtro del catálogo. Con `BIBLIOTECA_PRUEBAS_MONGODB=1` se midieron 356 correctas y 1 omitida tras D8, antes de esas 10 pruebas; esa ejecución no se ha repetido. Las 276 anteriores siguen correctas.
+- **Resultado global:** sin la variable, **317 correctas y 63 omitidas** (las 62 de MongoDB y la de Redis real), medido el 8 de diciembre de 2026 tras D8, las 10 pruebas de interfaz del aviso de privacidad y del filtro del catálogo y las 13 de `test_verificar.py` (Python 3.11 como mínimo en `verificar.py`). Con `BIBLIOTECA_PRUEBAS_MONGODB=1` se midieron 356 correctas y 1 omitida tras D8, antes de esas 23 pruebas; esa ejecución no se ha repetido. Las 276 anteriores siguen correctas.
 
 ## 4. Calidad de la búsqueda semántica
 
