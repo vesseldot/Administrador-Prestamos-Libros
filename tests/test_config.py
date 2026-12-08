@@ -9,7 +9,7 @@ import config
 from conftest import libro_ejemplo
 
 VARIABLES = ["REDIS_PORT", "REDIS_DB", "REDIS_PREFIJO", "BIBLIOTECA_DISPOSITIVO", "BIBLIOTECA_MODELO",
-             "BIBLIOTECA_PERMITIR_DESCARGA", "BIBLIOTECA_AES_KEY", "BIBLIOTECA_CHROMA_PATH"]
+             "BIBLIOTECA_PERMITIR_DESCARGA", "BIBLIOTECA_AES_KEY", "BIBLIOTECA_CHROMA_PATH", "MONGODB_TIMEOUT"]
 
 
 @pytest.fixture
@@ -46,6 +46,15 @@ def test_ruta_relativa_de_chroma(recargar):
     modulo = recargar(BIBLIOTECA_CHROMA_PATH="otra_carpeta/indice")
     assert Path(modulo.CHROMA_PATH) == modulo.BASE_DIR / "otra_carpeta" / "indice"
     assert modulo.ARCHIVO_MODELO_ACTIVO == modulo.BASE_DIR / "otra_carpeta" / "modelo_activo.txt"
+
+
+def test_configuracion_de_mongodb(recargar):
+    modulo = recargar()
+    assert modulo.MONGODB_TIMEOUT_SEGUNDOS == 5
+    assert modulo.ARCHIVO_CREDENCIALES_MONGODB.parent == modulo.DIR_SECRETOS
+    assert recargar(MONGODB_TIMEOUT="12").MONGODB_TIMEOUT_SEGUNDOS == 12
+    assert any("MONGODB_TIMEOUT" in error for error in recargar(MONGODB_TIMEOUT="0").validar())
+    assert any("MONGODB_TIMEOUT" in error for error in recargar(MONGODB_TIMEOUT="cinco").validar())
 
 
 def test_chroma_conserva_los_datos_en_disco(servicio, indice, tmp_path):

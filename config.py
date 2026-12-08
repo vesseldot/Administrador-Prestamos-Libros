@@ -79,6 +79,11 @@ ARCHIVO_LLAVE_AES = DIR_SECRETOS / "biblioteca_aes.key"
 ARCHIVO_HASH_OPERADOR = DIR_SECRETOS / "operador.hash"
 ARCHIVO_LLAVE_LEGADA = BASE_DIR / "clave.key"
 
+# MongoDB (capa documental en preparación; la aplicación todavía usa Redis). Las credenciales nunca van en .env ni
+# en el código: se leen de este archivo, que crea una sola vez migracion/inicializar_mongodb.py (ver db_mongo.py).
+ARCHIVO_CREDENCIALES_MONGODB = DIR_SECRETOS / "mongodb_biblioteca.json"
+MONGODB_TIMEOUT_SEGUNDOS = _entero("MONGODB_TIMEOUT", 5, 1, 60)
+
 MODELO_POR_DEFECTO = _texto("BIBLIOTECA_MODELO", "qwen3-embedding-0.6b")
 DIR_MODELOS = _ruta("BIBLIOTECA_DIR_MODELOS", None)
 PERMITIR_DESCARGA_MODELOS = _booleano("BIBLIOTECA_PERMITIR_DESCARGA", True)

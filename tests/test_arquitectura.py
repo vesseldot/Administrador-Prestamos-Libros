@@ -17,7 +17,8 @@ ARCHIVOS_UI = sorted((RAIZ / "ui").rglob("*.py"))
 MODULOS_PROHIBIDOS = {"redis", "chromadb", "fakeredis", "sentence_transformers", "torch", "transformers",
                       "huggingface_hub", "cryptography", "db_redis", "db_catalogo", "db_personas",
                       "db_prestamos", "db_libros", "modelos", "gestor_modelos", "modelo_simulado",
-                      "portadas", "PIL"}
+                      "portadas", "PIL", "pymongo", "bson", "gridfs", "db_mongo", "esquemas_mongo",
+                      "db_catalogo_mongo", "db_personas_mongo", "db_prestamos_mongo"}
 NOMBRES_PERMITIDOS = {
     "servicios": {"describir_error"},
     "seguridad": {"AVISO_PRIVACIDAD", "enmascarar_correo", "enmascarar_telefono"},
@@ -67,7 +68,7 @@ def test_ui_solo_usa_la_api_publica_del_servicio(archivo):
     internos = [f"línea {n}: servicio.{a}" for n, a in _usos_de_servicio(_arbol(archivo)) if a in ATRIBUTOS_INTERNOS]
     desconocidos = [f"línea {n}: servicio.{a}" for n, a in _usos_de_servicio(_arbol(archivo))
                     if a not in API_PUBLICA and a not in ATRIBUTOS_INTERNOS]
-    assert not internos, "Acceso directo a capas internas (Redis/Chroma):\n" + "\n".join(internos)
+    assert not internos, "Acceso directo a capas internas (Redis/MongoDB/Chroma):\n" + "\n".join(internos)
     assert not desconocidos, "Métodos que no existen en ServicioBiblioteca:\n" + "\n".join(desconocidos)
 
 

@@ -7,10 +7,11 @@ Todos los resultados de este documento provienen de ejecuciones reales. Lo que n
 ## 1. Cómo ejecutarlas
 
 ```powershell
-python -m pytest tests                                        # 166 pruebas (fakeredis + Chroma temporal + modelo simulado)
-$env:BIBLIOTECA_PRUEBAS_REALES="1"; python -m pytest tests    # 167 pruebas: añade la integración con servicios reales
+python -m pytest tests                                        # 304 correctas y 63 omitidas (fakeredis + Chroma temporal + modelo simulado); ejecución segura más reciente: 8 de diciembre de 2026
+$env:BIBLIOTECA_PRUEBAS_REALES="1"; python -m pytest tests    # 167 pruebas (resultado histórico): añade la integración con servicios reales; no se ha vuelto a ejecutar ni verificar con el entorno real
 python verificar.py                                           # diagnóstico del entorno
 python evaluar_busqueda.py                                    # calidad de la búsqueda semántica
+$env:BIBLIOTECA_PRUEBAS_MONGODB="1"; python -m pytest tests/test_mongo_integracion.py   # capa MongoDB real (sección 3.1)
 ```
 
 Las pruebas unitarias usan **fakeredis** y una ChromaDB en una carpeta temporal: no tocan la base de la aplicación. Un fixture automático (`portadas_aisladas`) envía las portadas a una carpeta temporal y bloquea cualquier petición a Open Library. La prueba de integración real usa la base configurada con un prefijo propio (`prueba_integracion:`) y al terminar borra solo esas llaves. Se verificó que la base de la aplicación y las demás bases de la instancia de Redis conservaron exactamente el mismo número de llaves.
@@ -24,7 +25,7 @@ Las pruebas unitarias usan **fakeredis** y una ChromaDB en una carpeta temporal:
 | `test_personas.py` | 10 | ✅ | Datos cifrados en Redis (sin texto en claro y sin edad almacenada); rechazo sin aviso; correo duplicado; rectificación que conserva la fecha de consentimiento y reindexa el correo; búsqueda por nombre y campos no sensibles (no por teléfono); cancelación bloqueada con préstamos; dato alterado; exportación ARCO; rechazo de una base con llaves ajenas. |
 | `test_libros.py` | 17 | ✅ | Alta en Redis y Chroma con metadatos iguales; duplicados de id e ISBN; alta incompleta sin escrituras; reporte de lote (aceptados y rechazados con motivo); CSV con `;`; actualización sincronizada con re-embedding solo si cambia la sinopsis; cambio de ISBN; eliminación en ambas bases; búsqueda semántica; filtros; **compensación ante fallos simulados** en alta (Redis y Chroma), actualización y eliminación; revisión y reparación de la sincronización; importación de huérfanos; cambio de modelo exitoso y fallido. |
 | `test_prestamos.py` | 13 | ✅ | Préstamo de 3 libros en una operación; operaciones separadas hasta el límite; más de 3 rechazado; un libro sin dos préstamos activos; todo o nada; libro marcado no disponible; persona o libro inexistente; devolución de 1, 2 y todos con historial conservado; préstamo ajeno o ya devuelto; libro prestado no eliminable ni marcable como disponible; personas con préstamos y estadísticas; vencimiento derivado; búsqueda «solo disponibles». |
-| `test_interfaz.py` | 4 | ✅ | Interfaz Tkinter real: navegación por las 7 secciones y las 4 pestañas de Configuración sin errores. Flujo completo desde la interfaz: alta por formulario, errores en línea, filtro del catálogo, búsqueda semántica, préstamo de 2 libros, contacto visible y vuelto a ocultar, devolución de 1 y de todos, eliminación e indicadores del Dashboard. Bloqueo de sesión. Portada en la ficha del catálogo y en la búsqueda, quitar portada y contador de Configuración. |
+| `test_interfaz.py` | 14 | ✅ | Interfaz Tkinter real: navegación por las 7 secciones y las 4 pestañas de Configuración sin errores. Flujo completo desde la interfaz: alta por formulario, errores en línea, filtro del catálogo, búsqueda semántica, préstamo de 2 libros, contacto visible y vuelto a ocultar, devolución de 1 y de todos, eliminación e indicadores del Dashboard. Bloqueo de sesión. Portada en la ficha del catálogo y en la búsqueda, quitar portada y contador de Configuración. Aviso de privacidad antes del registro: solo «Acepto y continuar» lo acepta (rechazo, Escape y cierre de la ventana no) y, sin aceptarlo, no se abre el formulario. Consentimiento: la casilla empieza sin marcar y, sin marcarla, no se registra a nadie. Errores del filtro del catálogo: un `ValueError` se informa y conserva la tabla; una excepción inesperada llega al manejador global, que la registra con su traza. |
 | `test_portadas.py` | 26 | ✅ | Normalización a JPEG de 600×900 como máximo; transparencia; rechazo de archivos que no son imagen, diminutos o de más de 15 MB; guardar, consultar, quitar y miniaturas que se renuevan al reemplazar la imagen; identificadores que no son de libro (por ejemplo `../fuera`). Open Library simulado: búsqueda por ISBN con título coincidente, descarte de la edición de otro libro y búsqueda por título, sin resultados, error de red y reintento tras un fallo puntual. Servicio: asignar desde un archivo, validaciones, borrado de la portada al eliminar el libro, búsqueda individual, búsqueda desactivada, descarga solo de las que faltan con progreso, detención a petición e interrupción clara sin red. |
 | `test_gestor_modelos.py` | 9 | ✅ | Revisiones fijadas y metadatos de los 5 modelos; filtro de archivos (sin ONNX, OpenVINO ni `.bin`); modelo ausente; descarga con progreso creciente hasta el total; reutilización sin volver a descargar; reanudación de solo los archivos faltantes; sin conexión; espacio insuficiente; revisión incompleta; mensaje claro al cargar un modelo ausente. Usa un Hub simulado, sin red. |
 | `test_config.py` | 4 | ✅ | Valores por defecto válidos; mensajes claros para cada variable inválida; rutas relativas de ChromaDB; **persistencia de ChromaDB comprobada desde otro proceso**. |
@@ -65,6 +66,19 @@ Las pruebas unitarias usan **fakeredis** y una ChromaDB en una carpeta temporal:
 | Consistencia final | ✅ `revisar_sincronizacion().consistente == True`. |
 
 **Arranque real de la aplicación** (`main.main()`): conexión a la base 2, verificación de la base, acceso con la contraseña del operador, carga del modelo (`cuda:0 · float16`) y navegación a Configuración › Sistema sin errores. `biblioteca.log` solo registró «Aplicación iniciada (Redis db 2, modelo qwen3-embedding-0.6b)» y «Aplicación cerrada», sin datos personales.
+
+## 3.1 Capa MongoDB (etapa 3 de la migración, 7 de diciembre de 2026)
+
+Servicio nativo `MongoDB-Biblioteca` (MongoDB 9.0.8, *replica set* `rs0`, `127.0.0.1:27018`) y PyMongo 4.20.2. La aplicación todavía funciona con Redis: estas pruebas validan la capa documental que la sustituirá. El detalle está en `docs/migracion/ETAPA3_MONGODB.md`, sección 10.
+
+| Archivo | Pruebas | Resultado | Qué cubre |
+|---|---:|---|---|
+| `test_mongo_unidad.py` | 17 | ✅ | Sin servidor (corren en CI): credenciales, contraseña ausente de textos y errores, patrón del texto cifrado frente a tokens reales, esquemas coherentes con `validaciones` y `db_personas`, índices (D8) y cálculo de `isbn_normalizado`, errores sin datos personales, fechas y conversiones |
+| `test_config.py` | +1 | ✅ | `MONGODB_TIMEOUT` y la ruta del archivo de credenciales |
+| `test_mongo_integracion.py` | 62 | ✅ (servidor real) | Permisos de los usuarios, conexión autenticada, *replica set*, inicialización idempotente, `collMod`, 30 documentos inválidos rechazados con código 121, `id` repetido rechazado, ejemplares de una misma edición aceptados y migración del índice de ISBN (D8), uso de los índices con `explain()`, repositorios de libros, personas y préstamos, cifrado, transacciones reales (aborto y conflicto concurrente) y cierre de conexiones |
+
+- **Base aislada:** `biblioteca_verificacion`, en la que `app_biblioteca` ya tenía permiso; no se amplió ningún privilegio. Al terminar solo se borran las colecciones de las pruebas, la base desaparece y la base `biblioteca` del proyecto queda igual (lo comprueba la última prueba).
+- **Resultado global:** sin la variable, **304 correctas y 63 omitidas** (las 62 de MongoDB y la de Redis real), medido el 8 de diciembre de 2026 tras D8 y las 10 pruebas de interfaz del aviso de privacidad y del filtro del catálogo. Con `BIBLIOTECA_PRUEBAS_MONGODB=1` se midieron 356 correctas y 1 omitida tras D8, antes de esas 10 pruebas; esa ejecución no se ha repetido. Las 276 anteriores siguen correctas.
 
 ## 4. Calidad de la búsqueda semántica
 

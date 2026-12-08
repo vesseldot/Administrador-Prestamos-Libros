@@ -147,16 +147,16 @@ Se completará durante la migración. Ningún requisito se marca como cumplido s
 | Requisito | Estado |
 |---|---|
 | Redis eliminado por completo | Pendiente (etapa 14) |
-| Colecciones `libros`, `personas` y `prestamos` con los tipos indicados | Pendiente |
-| `$jsonSchema` de libros y personas creado desde Python | Pendiente |
-| Transacción de préstamo con los 6 pasos | Pendiente |
-| Al menos 3 índices con `explain("executionStats")` | Pendiente |
+| Colecciones `libros`, `personas` y `prestamos` con los tipos indicados | **En curso.** Creadas en la base `biblioteca` (vacías, esquema versión 2) con los tipos del profesor y probadas contra el servidor real (`docs/migracion/ETAPA3_MONGODB.md`). `id` es único; el ISBN se puede repetir entre ejemplares (D8, sección 4). La aplicación todavía usa Redis y no se migró ningún dato |
+| `$jsonSchema` de libros y personas creado desde Python | **Hecho en la capa MongoDB.** `esquemas_mongo.preparar_base` lo crea o actualiza con `collMod`, sin Compass. También valida `prestamos`. 30 casos de documentos inválidos rechazados por el servidor con código 121. Falta que la aplicación arranque sobre MongoDB (etapa 5) |
+| Transacción de préstamo con los 6 pasos | Pendiente (etapa 9). Ya existen las primitivas con sesión, probadas en una transacción real (aborto sin cambios y conflicto concurrente) |
+| Al menos 3 índices con `explain("executionStats")` | **Pendiente (etapa 10).** Ya existen 5 índices: 4 únicos de identidad (`libros.id`, `personas.id`, `personas.correo_hash` y `prestamos.id`) y `libros.isbn_normalizado`, normal por D8. Una prueba con `explain()` (plan elegido, sin `executionStats`) y `$indexStats` confirma que las consultas por esos campos los usan. Faltan los índices de rendimiento y la demostración con `executionStats` |
 | Agregación `$lookup` de personas con préstamos activos | Pendiente |
 | Al menos 30 libros | Disponible (200 libros de ejemplo) |
 | ChromaDB solo con sinopsis vectorizadas e identificadores | Pendiente (hoy guarda 12 campos como metadatos) |
 | Sincronización sin huérfanos ni inconsistencias silenciosas | Pendiente |
 | Modelo distinto al de clase, de más de 128 tokens y en español, con justificación | Pendiente. BGE-M3 ya se evaluó. Qwen3 es el modelo activo provisional y BGE-M3 la alternativa evaluada. Falta identificar el modelo usado en clase |
-| Cifrado de los datos personales en MongoDB | Pendiente (AES-256-GCM auditado y conservado) |
+| Cifrado de los datos personales en MongoDB | **En curso.** `GestorPersonasMongo` guarda los 13 campos cifrados con el AES-256-GCM existente. El servidor rechaza un dato en claro (prueba real). La aplicación todavía guarda las personas en Redis |
 | Portadas desde Open Library con referencia en MongoDB | Pendiente (hoy existen como archivos locales) |
 | Fotografías personales cifradas en MongoDB | Planificado como fase posterior |
 
@@ -166,5 +166,11 @@ Se completará durante la migración. Ningún requisito se marca como cumplido s
 
 1. **«Ficha completa del libro» frente a la sinopsis.** La lista de campos de la colección de libros no incluye la sinopsis, y la sinopsis se asigna a ChromaDB. La interpretación adoptada es que la ficha en MongoDB tiene los 13 campos listados y que la sinopsis vive en ChromaDB. Ver `docs/PLAN_MIGRACION_MONGODB.md`, sección 5.2.
 2. **Tipos de los campos cifrados.** Los campos personales cifrados se guardan como **string** (texto cifrado en base64 con el prefijo `v2:`). El tipo BSON coincide con el indicado, pero MongoDB no puede comprobar el formato del contenido descifrado (por ejemplo, `YYYY-MM-DD` o 10 dígitos): ese formato se valida en Python antes de cifrar.
-3. **Campos técnicos adicionales.** Por ejemplo, las fechas de alta, `correo_hash` y el contador de préstamos activos de la persona. Se recomienda permitirlos fuera de la lista del profesor.
+3. **Campos técnicos adicionales.** Por ejemplo, las fechas de alta, `isbn_normalizado`, `correo_hash` y el contador de préstamos activos de la persona. Se recomienda permitirlos fuera de la lista del profesor. Ninguno se expone en los diccionarios que usa la interfaz, salvo las fechas.
 4. **Modelo visto en clase.** Sigue **pendiente de identificar** en el material del profesor. El cuaderno `pruebagpu.ipynb`, donde aparecen Qwen3 y MiniLM, fue un experimento propio del equipo y no material de clase, así que no sirve como evidencia. BGE-M3 ya se evaluó (`docs/migracion/ETAPA2_MONGODB.md`, sección 5). Qwen3 sigue como modelo activo provisional y BGE-M3 como alternativa evaluada, hasta saber cuál cumple el requisito de ser distinto al de clase.
+5. **ISBN e identificador del ejemplar (decisión D8, adoptada el 7 de diciembre de 2026).** La lista del profesor incluye `id` e `isbn`. Se interpreta que `id` identifica el **registro del ejemplar** y el ISBN la **edición**, así que dos ejemplares del mismo libro pueden compartir ISBN. Por eso:
+   - solo `id` tiene índice único;
+   - `isbn` se guarda exactamente como se escribió (con guiones), sin cambiar el formato que muestra la interfaz;
+   - el campo auxiliar `isbn_normalizado` (sin guiones ni espacios, calculado y validado en Python y exigido por el `$jsonSchema`) tiene un índice normal para buscar y comparar.
+
+   Si el profesor esperara un ISBN único, bastaría con volver a crear ese índice como único. Antes habría que resolver los ejemplares repetidos. Detalle en `docs/migracion/ETAPA3_MONGODB.md`, secciones 5.1 y 9.1.

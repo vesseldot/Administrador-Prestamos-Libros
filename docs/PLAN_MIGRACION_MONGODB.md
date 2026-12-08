@@ -126,7 +126,7 @@ Todas las llaves llevan el prefijo `bib:` y se construyen en `db_redis.Llaves`.
 |---|---|---|---|---|
 | `libro:{id}` | HASH | 12 campos de la ficha, `disponible`, fechas | `HSET`, `HGETALL`, `HGET` | Documento de `libros` |
 | `libros` | SET | Ids de todos los libros | `SADD`, `SREM`, `SMEMBERS`, `SCARD` | La propia colección (`find`, `count_documents`) |
-| `idx:isbn:{isbn}` | STRING | Id del libro dueño del ISBN | `GET`, `SET`, `DEL` (en transacción) | Índice **único** `{isbn: 1}` |
+| `idx:isbn:{isbn}` | STRING | Id del libro dueño del ISBN | `GET`, `SET`, `DEL` (en transacción) | Índice **normal** `{isbn_normalizado: 1}`: con D8 varios ejemplares comparten ISBN, así que no hay «dueño» único |
 | `libro:{id}:prestamo_activo` | STRING | Préstamo activo del libro | `SET`, `EXISTS`, `DEL` | Consulta sobre `prestamos` con índice multiclave `libros.libro_id` |
 | `persona:{id}` | HASH | 13 campos cifrados, `tipo_usuario`, `correo_hash`, consentimiento, fechas | `HSET`, `HGETALL`, `HSETNX` | Documento de `personas` |
 | `personas` | SET | Ids de personas | `SADD`, `SREM`, `SMEMBERS`, `SCARD` | La propia colección |
@@ -160,7 +160,7 @@ Todas las llaves llevan el prefijo `bib:` y se construyen en `db_redis.Llaves`.
 
 | Garantía actual | Mecanismo en Redis | Mecanismo en MongoDB |
 |---|---|---|
-| ISBN único | `WATCH` sobre `libro:{id}` e `idx:isbn` | Índice único; `DuplicateKeyError` se traduce a `ValueError` |
+| ISBN único | `WATCH` sobre `libro:{id}` e `idx:isbn` | **No se reproduce (D8):** el ISBN identifica la edición y puede repetirse entre ejemplares. Lo único es `id` (índice único; `DuplicateKeyError` se traduce a `ValueError`) |
 | Correo único | `SET NX` sobre el índice ciego | Índice único sobre `correo_hash` |
 | Ids consecutivos | `INCR` y `INCRBY` | `find_one_and_update({"_id": "persona"}, {"$inc": {"valor": 1}}, upsert=True)` |
 | Préstamo todo o nada, límite de 3 y un libro sin dos préstamos | `WATCH` sobre la persona, sus activos, los libros y sus marcadores, más `MULTI/EXEC` | Transacción multidocumento con escrituras condicionales (sección 7) |
@@ -241,6 +241,7 @@ La interfaz pertenece a @miasmee (CODEOWNERS): sus cambios se coordinan con ella
   | Verificación | `migracion/verificar_mongodb.py`: 15 de 15 comprobaciones, con transacciones confirmadas, abortadas y con error sin cambios parciales |
 
 - **Conexión:** `MONGODB_URI`, por ejemplo `mongodb://127.0.0.1:27018/biblioteca?replicaSet=rs0&authSource=admin`. El usuario y la contraseña de `app_biblioteca` nunca se escriben en Git. La preferencia de lectura es `primary`, obligatoria dentro de las transacciones. La aplicación empieza a usarla en la etapa 3.
+  - **Implementado en la etapa 3:** no se crearon `MONGODB_URI` ni `MONGODB_DB`. Host, puerto, *replica set*, base y usuarios se leen del archivo de credenciales que ya existía (`secrets/mongodb_biblioteca.json`), y la contraseña se pasa a PyMongo como argumento, nunca dentro de una URI. Solo se añadió `MONGODB_TIMEOUT` (`db_mongo.py`, `docs/migracion/ETAPA3_MONGODB.md`, sección 2).
 - **Protección de datos ajenos** (sustituye al prefijo y a `ErrorBaseOcupada`): al arrancar, si la base contiene colecciones y no tiene el documento `meta` de la aplicación, la aplicación se niega a usarla.
 - **Instalación en Windows:**
   - **Servicio nativo (opción ejecutada):** ZIP oficial con su huella SHA-256 verificada (no el MSI, que crea un servicio en 27017), servicio propio y `mongod.cfg` con `net.bindIp: 127.0.0.1`, `net.port: 27018`, `replication.replSetName: rs0` y `security`. El *replica set* y los usuarios se crean con `migracion/inicializar_mongodb.py`. El procedimiento completo está en `docs/migracion/ETAPA2_MONGODB.md`.
@@ -251,7 +252,8 @@ La interfaz pertenece a @miasmee (CODEOWNERS): sus cambios se coordinan con ella
 | Campo | Tipo BSON | Reglas (las mismas que `validar_libro`) |
 |---|---|---|
 | `id` | string | Patrón `^[A-Za-z0-9_-]{1,40}$`, único. Es el vínculo con ChromaDB |
-| `isbn` | string | ISBN-10 o ISBN-13 **normalizado** (sin guiones), único. El dígito de control se valida en Python |
+| `isbn` | string | ISBN-10 o ISBN-13 **tal como se escribió** (con guiones o espacios). El dígito de control se valida en Python. *Propuesta original: normalizado y único; cambió con D8* |
+| `isbn_normalizado` | string | Auxiliar calculado y validado en Python (sin guiones ni espacios), con índice **normal, no único** (D8). No se expone en la API |
 | `titulo`, `autor` | string | 1 a 200 caracteres |
 | `anio` | int | De 1 al año próximo |
 | `editorial` | string | 1 a 120 caracteres |
@@ -276,6 +278,14 @@ Con la opción A, la sinopsis solo vive en MongoDB **de forma temporal**: dentro
 **Otras decisiones (D8):**
 - Usar un campo `id` con índice único y dejar `_id` como `ObjectId`. Coincide con la lista del profesor y hace visible el índice único.
 - Guardar el ISBN normalizado. Hoy se guarda con guiones y se normaliza solo para comprobar la unicidad.
+
+> **D8 confirmada el 7 de diciembre de 2026 y aplicada en la etapa 3 (esquema versión 2).** `id` con índice único y `_id` como `ObjectId`, como se recomendaba. Para el ISBN hay dos campos:
+> - `isbn` conserva **exactamente** la representación recibida (los 200 libros de ejemplo lo tienen con guiones) y no cambia el formato que usa la interfaz;
+> - `isbn_normalizado` es un campo auxiliar sin guiones ni espacios. Lo calcula y valida Python, lo exige el `$jsonSchema` y no se expone en la API.
+>
+> **El índice de `isbn_normalizado` no es único:** el ISBN identifica una **edición** y `id` identifica el **ejemplar**, así que varios ejemplares pueden compartir ISBN.
+>
+> La versión 1 del esquema había creado un índice único. `preparar_base` crea el índice normal y después retira ese índice único, sin borrar documentos y de forma idempotente. Detalle en `docs/migracion/ETAPA3_MONGODB.md`, secciones 5.1 y 9.1.
 
 ```json
 {
@@ -392,6 +402,7 @@ ESQUEMA_LIBROS = {
 }
 ```
 
+- **Esquema implementado (etapa 3):** difiere de este boceto en el ISBN (D8). `isbn` acepta el formato con guiones y se añade `isbn_normalizado` (obligatorio, `^([0-9]{9}[0-9X]|[0-9]{13})$`, índice normal). Detalle en `docs/migracion/ETAPA3_MONGODB.md`, sección 5.1.
 - **Lo que el esquema no puede validar,** como el dígito de control del ISBN o que el año no pase del año próximo, se sigue validando en Python. El esquema es la **segunda línea de defensa**.
 - **Tipos numéricos:** PyMongo guarda los `int` de Python como `int` de 32 bits si caben, y `validar_libro` ya convierte `calificacion` a `float`. Un `4` entero en `calificacion` fallaría con `bsonType: "double"`, así que el repositorio convertirá siempre a `float`.
 - **Campos adicionales:** se recomienda permitir los campos técnicos y no usar `additionalProperties: false`, para que añadir uno no obligue a cambiar el esquema y a migrar los datos.
@@ -423,6 +434,7 @@ ESQUEMA_PERSONAS = {
 - Los campos opcionales del formulario (`apellido_materno`, `calle_numero`, `colonia` y `ciudad`) también se cifran cuando están vacíos. Así son siempre obligatorios en el esquema y no revelan si el dato existe.
 - La lista `enum` de `tipo_usuario` se genera desde `validaciones.TIPOS_USUARIO`.
 - El tipo de las fechas técnicas (string ISO, como hoy, o `date`) se fijará en la etapa 3; `fecha_nacimiento` sigue siendo string por instrucción del profesor.
+  - **Fijado en la etapa 3:** las fechas técnicas son `date` de MongoDB (UTC). Los repositorios las devuelven a la interfaz como texto ISO en hora local, igual que con Redis.
 
 ### 6.3 Esquema de `prestamos` (opcional, recomendado)
 
@@ -502,7 +514,7 @@ En una transacción:
 | # | Colección | Índice | Tipo | Consulta real que acelera |
 |---|---|---|---|---|
 | I1 | `libros` | `{id: 1}` | Único | Ficha (`obtener_libro`), préstamo, y completar los resultados de Chroma con `{id: {$in: ids}}` |
-| I2 | `libros` | `{isbn: 1}` | Único | Rechazar ISBN duplicados de forma atómica |
+| I2 | `libros` | `{isbn_normalizado: 1}` | **Normal** (D8) | Buscar los ejemplares de una edición con el ISBN escrito de cualquier forma. **Ya existe** desde la etapa 3. Ya no rechaza duplicados: el ISBN identifica la edición, no el ejemplar |
 | I3 | `libros` | `{genero: 1, anio: 1}` | Compuesto | Filtrar el catálogo por género con rango u orden por año |
 | I4 | `libros` | `{disponible: 1, genero: 1}` | Compuesto | Contar disponibles para el Dashboard y filtrar «Disponible» por género |
 | I5 | `personas` | `{id: 1}` | Único | Ficha, préstamos y lado foráneo del `$lookup` |
@@ -769,7 +781,7 @@ Riesgo: **A** alto, **M** medio, **B** bajo.
 | Eliminación de libro | Chroma + Redis con copia para restaurar | MongoDB + *outbox* | `servicios.eliminar_libro` | Prestado, fallo de Chroma | M |
 | Buscar similares | Sinopsis de Chroma | Sin cambios | — | Regresión | B |
 | Búsqueda semántica y «solo disponibles» | Chroma + Redis | Chroma + MongoDB `$in` | `servicios.buscar_libros` | Orden, huérfanos e índices | M |
-| Validación del ISBN | Python + índice Redis | Python + índice único | `validaciones`, `db_catalogo` | Duplicados concurrentes | B |
+| Validación del ISBN | Python + índice Redis | Python (dígito de control y `isbn_normalizado`) + `$jsonSchema`; sin unicidad (D8) | `validaciones`, `db_catalogo` | Ejemplares de una misma edición | B |
 | Portadas | Archivos | Archivos o colección `portadas` (D5) | `portadas.py`, `servicios` | Las 27 actuales, adaptadas | M |
 | Alta de persona con aviso de privacidad | HASH cifrado + `SET NX` | Documento con 13 campos cifrados (string `v2:`) + índice único | `db_personas`, `seguridad` | Cifrado, duplicados y esquema | **A** |
 | Búsqueda de personas | Descifrado en Python | Igual; los filtros en claro (D3) pueden ir a la base | `db_personas.buscar` | Sin búsqueda por correo ni teléfono | M |
@@ -873,6 +885,12 @@ Cada etapa termina con las pruebas superadas y un commit en la rama de migració
   - una base ajena se rechaza.
 - **Aceptación:** arrancar dos veces no cambia nada y los esquemas aparecen en `listCollections`.
 - **Riesgos:** diferencias de tipos (`int` frente a `double`).
+- **Estado (7 de diciembre de 2026): hecha**, junto con la etapa 4 (`docs/migracion/ETAPA3_MONGODB.md` y `docs/migracion/INFORME_ETAPA3_MONGODB.md`):
+  - `db_mongo.py` (conexión) y `esquemas_mongo.py` (colecciones, validadores e índices de identidad), con el script de administración `migracion/preparar_mongodb.py`;
+  - la base `biblioteca` quedó preparada y vacía: dos ejecuciones, la segunda sin cambios;
+  - 57 pruebas contra el servidor real en la base desechable, todas correctas;
+  - **D8 confirmada:** el esquema pasó a la versión 2 (índice de `isbn_normalizado` normal, no único), sin borrar documentos; la segunda ejecución no cambia nada. Con 5 pruebas nuevas, son 62 de integración, todas correctas;
+  - la colección *capped* de actividad, `chroma_outbox` y `portadas` quedan para sus etapas (10, 6 y 12).
 
 ### Etapa 4. Repositorios
 - **Objetivo:** reproducir la API de `CatalogoRedis`, `GestorPersonas` y `GestorPrestamos` sobre MongoDB.
@@ -882,6 +900,10 @@ Cada etapa termina con las pruebas superadas y un commit en la rama de migració
 - **Pruebas:** las pruebas actuales de los gestores, ejecutadas contra MongoDB.
 - **Aceptación:** mismo comportamiento observable que con Redis.
 - **Riesgos:** diferencias sutiles, como el orden natural o los tipos devueltos.
+- **Estado (7 de diciembre de 2026): hecha en paralelo a Redis.**
+  - Repositorios: `db_catalogo_mongo.py` (`CatalogoMongo`), `db_personas_mongo.py` (`GestorPersonasMongo`) y `db_prestamos_mongo.py` (`GestorPrestamosMongo`, primitivas con sesión).
+  - Dos pruebas comparan la salida con `CatalogoRedis` y `GestorPersonas`: mismas claves, valores y tipos.
+  - `ServicioBiblioteca` todavía no los usa: el cambio de repositorio es de la etapa 5 y siguientes.
 
 ### Etapa 5. Migración de libros
 - **Objetivo:** que el catálogo viva en MongoDB.
@@ -890,7 +912,10 @@ Cada etapa termina con las pruebas superadas y un commit en la rama de migració
 - **Dependencias:** etapa 4.
 - **Pruebas:** `test_libros` adaptado e importación por lote.
 - **Aceptación:** catálogo, ficha y filtros iguales que antes.
-- **Riesgos:** el ISBN normalizado frente al guardado con guiones (D8).
+- **Riesgos y cambios por D8:**
+  - `ServicioBiblioteca` rechaza hoy un ISBN repetido en el alta, la importación por lote, la edición y la importación de huérfanos (`dueno_isbn`). Debe dejar de hacerlo y seguir rechazando el `id` repetido.
+  - Hay que ajustar las pruebas de `test_libros` que esperan ese rechazo.
+  - `isbn` se sigue mostrando tal como se escribió.
 
 ### Etapa 6. Adaptación de ChromaDB y sincronización
 - **Objetivo:** Chroma solo con `id`, sinopsis y vector, y el patrón *outbox*.
@@ -1048,9 +1073,13 @@ Cada etapa termina con las pruebas superadas y un commit en la rama de migració
 > **Estado al 7 de diciembre de 2026 (actualizado tras la etapa 2).**
 > - Quedan resueltas en la sección 0: D2, D3, D4, D5, D6, D7, D9, D11, D13 y D14.
 > - **D15** se resolvió con el servicio nativo en `127.0.0.1:27018`.
+> - **D8** se confirmó el 7 de diciembre de 2026 y está aplicada en MongoDB (esquema versión 2):
+>   - `id` con índice único;
+>   - `isbn` tal como se escribió;
+>   - `isbn_normalizado` auxiliar con índice **normal, no único**, porque el ISBN identifica la edición y `id` el ejemplar (sección 5.2);
+>   - falta quitar del servicio el rechazo del ISBN repetido en la etapa 5.
 > - Siguen abiertas:
 >   - **D1:** BGE-M3 ya se evaluó, pero falta identificar el modelo de clase;
->   - **D8:** detalles de `id` e ISBN, para la etapa 3;
 >   - **D10:** migrar o no las 2 personas y los 6 préstamos de Redis, que no se migran sin autorización;
 >   - **D12:** documentos históricos.
 
@@ -1063,7 +1092,7 @@ Cada etapa termina con las pruebas superadas y un commit en la rama de migració
 | **D5** | ¿Portadas en MongoDB? | Referencias y metadatos en MongoDB y caché local de imágenes · binarios en MongoDB | **Resuelta:** referencias en MongoDB y caché local, sin binarios (sección 14.1) |
 | **D6** | ¿Fotografías personales? | No · sí, cifradas | **No**, salvo que haya una finalidad clara |
 | **D7** | ¿Modelo de préstamo? | Documento con lista de libros · un documento por libro | Documento con lista de libros |
-| **D8** | Identificadores e ISBN | `id` con índice único · `_id` = id; ISBN normalizado o con guiones | `id` + índice único; ISBN normalizado |
+| **D8** | Identificadores e ISBN | `id` con índice único · `_id` = id; ISBN normalizado o con guiones | **Resuelta:** `id` + índice único; `isbn` como se escribió y `isbn_normalizado` auxiliar con índice **normal, no único** (el ISBN identifica la edición; `id`, el ejemplar). Aplicada en la etapa 3 (esquema versión 2) |
 | **D9** | Pruebas y modo de demostración sin fakeredis | MongoDB real con base temporal · mongomock (sin transacciones) | **Resuelta:** pruebas con MongoDB real en *replica set*; demostración en memoria, sin MongoDB ni modelo |
 | **D10** | ¿Migrar los datos reales de Redis? | Exportar e importar · empezar con los datos de ejemplo | Depende de si esos datos tienen valor; con Redis encendido mediré cuántas personas y préstamos hay |
 | **D11** | ¿Cómo instalar MongoDB? | Servicio de Windows · Docker | **Resuelta:** servicio nativo de Windows; Docker como alternativa opcional |
