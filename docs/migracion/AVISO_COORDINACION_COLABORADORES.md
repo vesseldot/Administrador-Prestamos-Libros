@@ -19,7 +19,10 @@ Contiene:
   - el aviso de privacidad se acepta antes de abrir el formulario de registro;
   - el filtro del catálogo solo captura `ValueError`.
 - **10 pruebas nuevas** en `tests/test_interfaz.py` para el aviso de privacidad y el filtro.
-- **Requisito mínimo de Python 3.11** en la documentación, porque PyMongo 4.20.2 no se publica para 3.10.
+- **Requisito mínimo de Python 3.11**, porque PyMongo 4.20.2 no se publica para 3.10.
+  - Lo indica la documentación y lo exige `verificar.py` (commit `a0ecf1d`): rechaza 3.10 y acepta 3.11 o superior.
+  - Lo cubren 13 pruebas nuevas en `tests/test_verificar.py`.
+  - Con Python 3.11.9 real solo se comprobó esa verificación de versión; la suite completa todavía no se ha ejecutado con 3.11.
 
 ## 2. Qué no cambia todavía
 
@@ -63,7 +66,7 @@ El detalle, con la clasificación de cada cambio, está en [`ANALISIS_RAMA_COMPA
 
 El flujo de pruebas (`.github/workflows/pruebas.yml`) solo se ejecuta con *push* o *pull request* hacia `main` o `develop`, así que **esta rama todavía no ha pasado por CI**.
 
-En Windows la suite segura da **304 correctas y 63 omitidas**, tanto en el repositorio como en un clon limpio. Lo que falta validar está en [`INFORME_COMPATIBILIDAD_CI.md`](INFORME_COMPATIBILIDAD_CI.md).
+En Windows (Python 3.14.6) la suite segura da **317 correctas y 63 omitidas**, tanto en el repositorio como en un clon limpio con el mismo código. Lo que falta validar está en [`INFORME_COMPATIBILIDAD_CI.md`](INFORME_COMPATIBILIDAD_CI.md).
 
 Quedo atento a sus comentarios.
 
